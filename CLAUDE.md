@@ -38,7 +38,7 @@ tool map, curated smell taxonomy, and reproduction harness.
 | One-time hook setup after cloning | `make setup` (sets `core.hooksPath=.githooks`) |
 | Build / run | `cargo build --release` · `cargo run` |
 | Format Rust | `cargo fmt-style` (never plain `cargo fmt`: it skips the options of rule 6) |
-| Everything the pre-push hook checks | `make check` (whitespace, `cargo fmt-style --check`, clippy `-D warnings`, tests, dogfood, cargo-deny). When a push changes no path listed in `ci.yml`'s `paths`, CI does not run and the hook checks only whitespace |
+| Everything the pre-push hook checks | `make check` (whitespace, `mkdocs build --strict` when uv is installed, `cargo fmt-style --check`, clippy `-D warnings`, tests, dogfood, cargo-deny). When a push changes no path listed in `ci.yml`'s `paths`, CI does not run and the hook skips the cargo checks; it builds the site only when a push changes a path listed in `docs.yml`'s `paths` |
 | Rule catalog (id, tag, severity, persona, scope) | `cargo run -- --list-rules` (`-f json` adds summaries, equivalents, and `configurable`) |
 | Release plan preview (offline) | `.tools/bin/dist plan` |
 

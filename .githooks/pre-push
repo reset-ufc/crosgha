@@ -17,11 +17,16 @@ git diff --check "$(git hash-object -t tree /dev/null)" HEAD
 
 # What the cargo checks below read; keep in sync with `paths` in .github/workflows/ci.yml.
 rust_paths='^(src/|tests/|action/|\.github/workflows/|\.cargo/|Cargo\.(toml|lock)$|(mise|clippy|deny)\.toml$|install\.sh$|action\.yml$|docs/rules\.md$)'
+# What the site is built from; keep in sync with `paths` in .github/workflows/docs.yml.
+docs_paths='^(docs/|mkdocs\.yml$|requirements-docs\.txt$|\.github/workflows/docs\.yml$)'
 
 # git passes the remote as arguments and one "<local ref> <local sha> <remote ref> <remote sha>" line per
 # pushed ref. Without arguments (`make check`), everything is checked.
+rust_changed=true
+docs_changed=true
 if [[ $# -gt 0 ]]; then
   rust_changed=false
+  docs_changed=false
   while read -r _ local_sha _ remote_sha; do
     [[ "$local_sha" =~ ^0+$ ]] && continue # a deleted ref
     if [[ "$remote_sha" =~ ^0+$ ]]; then
@@ -31,16 +36,37 @@ if [[ $# -gt 0 ]]; then
       base="$remote_sha"
     fi
     # A base git cannot diff against (unknown remote commit, no origin/master) checks everything.
-    if [[ -z "$base" ]] || ! changed="$(git diff --name-only "$base" "$local_sha" 2>/dev/null)" \
-      || grep -v '^\.github/workflows/docs\.yml$' <<<"$changed" | grep -Eq "$rust_paths"; then
+    if [[ -z "$base" ]] || ! changed="$(git diff --name-only "$base" "$local_sha" 2>/dev/null)"; then
       rust_changed=true
+      docs_changed=true
       break
     fi
+    if grep -v '^\.github/workflows/docs\.yml$' <<<"$changed" | grep -Eq "$rust_paths"; then
+      rust_changed=true
+    fi
+    if grep -Eq "$docs_paths" <<<"$changed"; then
+      docs_changed=true
+    fi
   done
-  if [[ "$rust_changed" == false ]]; then
-    echo "pre-push: no change to Rust code, tests, or workflows; skipping the cargo checks"
-    exit 0
+fi
+
+# The docs workflow always builds the site; locally only when uv is installed.
+if [[ "$docs_changed" == true ]]; then
+  if command -v uv >/dev/null; then
+    echo "pre-push: mkdocs build --strict"
+    # `uv run --with-requirements` does not check the hashes; `uv pip sync --require-hashes` does.
+    uv venv --quiet --allow-existing --python 3.13 .tools/docs-venv
+    uv pip sync --quiet --python .tools/docs-venv --require-hashes requirements-docs.txt
+    # Without --quiet: it hides the warnings from --strict, so a broken link would pass.
+    NO_MKDOCS_2_WARNING=1 .tools/docs-venv/bin/python -m mkdocs build --strict
+  else
+    echo "pre-push: uv is not installed; skipping mkdocs build --strict"
   fi
+fi
+
+if [[ "$rust_changed" == false ]]; then
+  echo "pre-push: no change to Rust code, tests, or workflows; skipping the cargo checks"
+  exit 0
 fi
 
 echo "pre-push: cargo fmt-style --check"
