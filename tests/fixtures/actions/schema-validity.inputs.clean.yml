@@ -1,0 +1,15 @@
+name: Inputs
+description: Checks input IDs.
+inputs:
+  _ok:
+    description: Starts with an underscore.
+  num-octocats:
+    description: Holds a dash.
+  eye_color2:
+    description: Holds an underscore and a digit.
+runs:
+  using: composite
+  steps:
+    - name: Echo
+      run: echo done
+      shell: bash

@@ -16,20 +16,28 @@ Workflows and actions must use only the keys GitHub's syntax defines.
 | error | regular | workflow | none | actionlint: `syntax-check`, `expression`; ghlint: `JsonSchemaValidation` |
 
 **What it reports.** In a workflow: an unknown key on the workflow, a job, or a step; a job that calls a reusable
-workflow and sets a key only a job with steps may set; an `if` on a job or a step that reads `secrets`; a `matrix.`
-or `steps.` reference that names no key of the job's matrix and no step `id` in the job, skipping a matrix built from
-an expression; a job with neither `runs-on` nor `uses`; a `uses` value, for a job or a step, that holds `${{ }}`; a
-step `id` used twice in the same list of steps, where a `parallel` block is its own list and ids compare exactly; a
-step that does not have exactly one of `uses`, `run`, `parallel`, `wait`, `wait-all`, or `cancel`; a `needs` entry
-naming a job that does not exist, or one that never starts because of a dependency cycle; more than 25
-`workflow_dispatch` inputs; `queue: max` combined with `cancel-in-progress: true`; and a `permissions` block with a
-shorthand other than `read-all` or `write-all`, an unknown scope, or a level the scope does not accept (`id-token`
-and `copilot-requests` take `write` or `none`; `models` and `vulnerability-alerts` take `read` or `none`; the others
-take `read`, `write`, or `none`). In an `action.yml`: a missing `name` or `description`; a `runs.using` that is
-missing or outside composite, docker, node12, node16, node20, and node24, or the key that runtime requires
-(`runs.steps` as a list for composite, `runs.image` for docker, `runs.main` for the node runtimes); a composite step
-with neither or both of `uses` and `run`; a key that a composite `run` or `uses` step cannot set; and a composite
-`run` step without `shell`.
+workflow and sets a key only a job with steps may set; an `if` on a job or a step that reads `secrets`; a `matrix.` or
+`steps.` reference that names no key of the job's matrix and no step `id` in the job, skipping a matrix built from an
+expression; a job with neither `runs-on` nor `uses`; a `uses` value, for a job or a step, that holds `${{ }}`; a step
+`id` used twice in the same list of steps, where a `parallel` block is its own list and ids compare exactly; a step that
+does not have exactly one of `uses`, `run`, `parallel`, `wait`, `wait-all`, or `cancel`; a `needs` entry naming a job
+that does not exist, or one that never starts because of a dependency cycle; more than 25 `workflow_dispatch` inputs;
+`queue: max` combined with `cancel-in-progress: true`; and a `permissions` block with a shorthand other than `read-all`
+or `write-all`, an unknown scope, or a level the scope does not accept (`id-token` and `copilot-requests` take `write`
+or `none`; `models` and `vulnerability-alerts` take `read` or `none`; the others take `read`, `write`, or `none`). Also
+in a workflow: a file over 500 KB (512000 bytes, since the limits page does not say whether KB is 1000 or 1024 bytes); a
+step `timeout-minutes` that is not a positive integer or exceeds 360; a `$/` reference in `uses` with an `@ref` suffix;
+a matrix that generates more than 256 jobs, counted from its literal axes, `exclude`, and `include` (skipped when any of
+them holds `${{`); `--network` in the `options` of a service or of the container; a cache action `key` longer than 512
+characters; a branch, tag, or path filter next to its `-ignore` form on the same event; a filter list made only of `!`
+patterns; an unquoted filter pattern that YAML reads as a sequence or a tag; and an `env` value that reads another
+variable of its own map, such as `${{ env.A }}` in `B` next to `A`, unless an outer map also defines `A` or a script of
+the job writes to `GITHUB_ENV`. In an `action.yml`: an input ID that does not start with a letter or `_`, or holds
+anything but letters, digits, `-`, and `_`; a `$/` reference with an `@ref`; a `runs.image` that is neither a Dockerfile
+nor `docker://image`; a missing `name` or `description`; a `runs.using` that is missing or outside composite, docker,
+node12, node16, node20, and node24, or the key that runtime requires (`runs.steps` as a list for composite, `runs.image`
+for docker, `runs.main` for the node runtimes); a composite step with neither or both of `uses` and `run`; a key that a
+composite `run` or `uses` step cannot set; and a composite `run` step without `shell`.
 
 **Why it matters.** GitHub rejects a workflow or action file that the syntax does not define, so the run never starts.
 The key sets come from the

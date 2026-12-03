@@ -1,3 +1,4 @@
+mod action_metadata;
 pub(crate) mod common;
 mod correctness;
 mod deprecation;
@@ -19,6 +20,7 @@ mod repository;
 mod runner;
 mod shell;
 mod supply_chain;
+mod syntax_limits;
 mod token_permissions;
 
 use std::path::Path;

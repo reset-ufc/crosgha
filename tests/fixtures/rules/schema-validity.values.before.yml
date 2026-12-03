@@ -1,0 +1,66 @@
+name: Values
+on: push
+permissions: {}
+env:
+  A: one
+  B: ${{ env.A }} # expect: schema-validity
+jobs:
+  timeouts:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo fraction
+        timeout-minutes: 1.5 # expect: schema-validity
+      - run: echo too-long
+        timeout-minutes: 400 # expect: schema-validity
+      - run: echo zero
+        timeout-minutes: 0 # expect: schema-validity
+  env-job:
+    runs-on: ubuntu-24.04
+    env:
+      X: one
+      Y: ${{ env.X }} # expect: schema-validity
+    steps:
+      - run: echo job
+        env:
+          R: one
+          S: ${{ env.R }} # expect: schema-validity
+  matrix-over:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix: # expect: schema-validity
+        a: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
+        b: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
+        exclude:
+          - {a: 1}
+          - {a: 2}
+        include:
+          - {a: 98, b: 1}
+          - {a: 99, b: 2}
+    steps:
+      - run: echo matrix
+  dollar:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: $/.github/actions/local@main # expect: schema-validity
+  services:
+    runs-on: ubuntu-24.04
+    services:
+      db:
+        image: postgres:16
+        options: --health-cmd pg_isready --network host # expect: schema-validity
+    container:
+      image: alpine:3.20
+      options: --network=host # expect: schema-validity
+    steps:
+      - run: echo services
+  cache:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/cache@v4
+        with:
+          path: x
+          key: kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk # expect: schema-validity
+      - uses: actions/cache/restore@v4
+        with:
+          path: x
+          key: kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk # expect: schema-validity

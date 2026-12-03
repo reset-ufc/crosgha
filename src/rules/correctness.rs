@@ -4,7 +4,10 @@ use std::ops::Range;
 use yaml_serde::Value;
 use yamlpath::Route;
 
-use super::{ChangeKind, Edit, Finding, LineRewrite, ProposedFix, Rule, common, expression, shell};
+use super::{
+    ChangeKind, Edit, Finding, LineRewrite, ProposedFix, Rule, action_metadata, common, expression,
+    shell, syntax_limits,
+};
 use crate::policy::{Persona, Severity};
 use crate::workflow::Workflow;
 
@@ -214,7 +217,7 @@ fn unknown_keys<'a>(
 }
 
 pub fn schema(workflow: &Workflow) -> Result<Vec<Finding>, String> {
-    let mut problems: Vec<(Route<'static>, String, String)> = Vec::new();
+    let mut problems = syntax_limits::problems(workflow);
     for (route, key) in unknown_keys(&workflow.value, WORKFLOW_KEYS, &Route::default()) {
         problems.push((
             route,
@@ -415,7 +418,7 @@ pub fn schema(workflow: &Workflow) -> Result<Vec<Finding>, String> {
 /// `image`, and a composite action without `steps` (`ActionManifestManager.cs` in actions/runner at
 /// 8cfa1049f86781d141056082d73802d56cd2b433).
 pub fn action_schema(action: &Workflow) -> Result<Vec<Finding>, String> {
-    let mut problems: Vec<(Route<'static>, String, String)> = Vec::new();
+    let mut problems = action_metadata::problems(action);
     let runs = Route::default().with_key("runs");
     // A missing key has no node of its own, so the finding sits on `runs`, which parsing requires.
     for key in ["name", "description"] {

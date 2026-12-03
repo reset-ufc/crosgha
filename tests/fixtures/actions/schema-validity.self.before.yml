@@ -1,0 +1,6 @@
+name: Wrap
+description: Calls another action of this repository.
+runs:
+  using: composite
+  steps:
+    - uses: $/.github/actions/other@v1 # expect: schema-validity

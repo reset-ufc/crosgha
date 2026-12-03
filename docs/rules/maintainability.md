@@ -867,14 +867,15 @@ Workflows, jobs, and run steps should have names, lower-case kebab IDs, and a st
 |---|---|---|---|---|
 | note | auditor | workflow | [`--fix`](../fixes.md) | zizmor: `anonymous-definition`; ghlint: `MissingWorkflowName`, `MissingJobName`, `MissingStepName`, `WorkflowIdNaming`, `JobIdNaming`, `StepIdNaming`, `SimilarStepId`, `MissingShell`, `PreferGitHubToken`, `DoubleCurlyIf`, `NeverUseAlways`, `NegativeStatusCheck` |
 
-**What it reports.** A workflow with no `name`; a workflow file whose name is not lower-case kebab; a job ID or a
-step ID with anything but `a-z`, `0-9`, and `-`; a job with no `name` or a blank one; a `run` step with no `name`;
-a `run` step with no `shell` anywhere above it; a step ID within two edits of an earlier ID in the same job, where a
-swap of two adjacent characters counts as one edit; and `secrets.GITHUB_TOKEN` in a step's values, in any casing,
-but not in `if`, which cannot read `secrets`. It also reports four shapes of condition: one not wrapped in `${{ }}`,
-one whose leading `!` YAML reads as a tag, one that calls `always()`, and one that negates a status check, as
-`!cancelled()` does. A repeated step ID is left to `schema-validity`, and a composite action's steps must set their
-own shell, so their missing shell is a schema error instead.
+**What it reports.** A workflow with no `name`; a workflow file whose name is not lower-case kebab; a job ID or a step
+ID with anything but `a-z`, `0-9`, and `-`; a job with no `name` or a blank one; a `run` step with no `name`; a `run`
+step with no `shell` anywhere above it; a step ID within two edits of an earlier ID in the same job, where a swap of two
+adjacent characters counts as one edit; and `secrets.GITHUB_TOKEN` in a step's values, in any casing, but not in `if`,
+which cannot read `secrets`. An action input ID with an upper-case letter is a note too, since GitHub recommends
+lower-case input IDs. It also reports four shapes of condition: one not wrapped in `${{ }}`, one whose leading `!` YAML
+reads as a tag, one that calls `always()`, and one that negates a status check, as `!cancelled()` does. A repeated step
+ID is left to `schema-validity`, and a composite action's steps must set their own shell, so their missing shell is a
+schema error instead.
 
 **Why it matters.** zizmor's `anonymous-definition` and ghlint's name, ID, shell, token, and condition rules
 ([`MissingNameRule.kt`](https://github.com/TWiStErRob/net.twisterrob.ghlint/blob/74115a437cfa161c2fd2d72fc2ebcd83ac514b80/modules/ghlint-rules/src/main/kotlin/net/twisterrob/ghlint/rules/MissingNameRule.kt),

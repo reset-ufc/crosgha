@@ -1,0 +1,65 @@
+name: Values
+on: push
+permissions: {}
+env:
+  A: one
+  B: two
+jobs:
+  timeouts:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo max
+        timeout-minutes: 360
+      - run: echo short
+        timeout-minutes: 5
+  env-job:
+    runs-on: ubuntu-24.04
+    env:
+      X: one
+      P: one
+      Y: ${{ env.A }}
+    steps:
+      - run: echo outer-defined
+        env:
+          P: two
+          Q: ${{ env.P }}
+  matrix-clean:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        a: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
+        b: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
+        exclude:
+          - {a: 1}
+          - {a: 2}
+        include:
+          - {a: 98, b: 1}
+    steps:
+      - run: echo matrix
+  matrix-expression:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        a: ${{ fromJSON('[1, 2]') }}
+        b: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
+    steps:
+      - run: echo expression
+  dollar:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: $/.github/actions/local
+  services:
+    runs-on: ubuntu-24.04
+    services:
+      db:
+        image: postgres:16
+        options: --health-cmd pg_isready
+    steps:
+      - run: echo services
+  cache:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/cache@v4
+        with:
+          path: x
+          key: kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
