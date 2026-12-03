@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use crate::engine::{self, Inspection};
 use crate::filesystem::Source;
 use crate::github::{ApiError, GitHub};
-use crate::policy::Settings;
+use crate::policy::{Calls, Settings};
 use crate::report::{self, FileReport, Link, Reached, RunError};
 use crate::rules::{Call, Finding};
 use crate::tree;
@@ -186,6 +186,7 @@ pub fn follow(github: &GitHub, roots: &[&FileReport], settings: &Settings) -> Fo
         ignores: false,
         min_severity: settings.min_severity,
         hosted: settings.hosted,
+        calls: Calls::Collect,
     };
     let mut walk = Walk {
         github,

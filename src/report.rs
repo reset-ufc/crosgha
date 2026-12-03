@@ -1,9 +1,12 @@
+use std::borrow::Cow;
 use std::fmt::{Display, Write};
+use std::io::{self, BufWriter};
 use std::path::{Path, PathBuf};
 
 use anstyle::{AnsiColor, Style};
 use clap::ValueEnum;
 
+use serde::{Serialize, Serializer};
 use serde_json::{Value, json};
 
 use crate::engine::Inspection;
@@ -24,21 +27,23 @@ pub enum Format {
     Agent,
 }
 
-/// `fix` is whether `--fix` was requested; each file's `unwritten` says whether its fixes reached
-/// the disk.
-pub fn render(
+/// Writes the report in `format` to `out`. JSON streams its findings as they are written; the other
+/// formats are built in full first. `fix` is whether `--fix` was requested; each file's `unwritten`
+/// says whether its fixes reached the disk.
+pub fn write(
     format: Format,
     files: &[FileReport],
     repository: &[Located],
     errors: &[RunError],
     fix: bool,
-) -> String {
+    out: &mut dyn io::Write,
+) -> io::Result<()> {
     match format {
-        Format::Text => text(files, repository, errors, fix),
-        Format::Json => json(files, repository, errors),
-        Format::Sarif => sarif(files, repository, errors),
-        Format::Github => github(files, repository),
-        Format::Agent => agent(files, repository),
+        Format::Text => out.write_all(text(files, repository, errors, fix).as_bytes()),
+        Format::Json => write_json(out, files, repository, errors),
+        Format::Sarif => out.write_all(sarif(files, repository, errors).as_bytes()),
+        Format::Github => out.write_all(github(files, repository).as_bytes()),
+        Format::Agent => out.write_all(agent(files, repository).as_bytes()),
     }
 }
 
@@ -141,13 +146,14 @@ pub fn failures<'a>(
 /// rustc-style diagnostics with the offending source line, then a summary. The styles are
 /// ANSI codes that `anstream` strips unless stdout is a color terminal.
 fn text(files: &[FileReport], repository: &[Located], errors: &[RunError], fix: bool) -> String {
+    let texts = Texts::new(files, repository);
     let mut output = String::new();
     let mut shown = Vec::new();
-    for item in reported(files, repository) {
+    for item in reported(files, repository, &texts) {
         diagnostic(&mut output, &item);
         shown.push(item.finding);
     }
-    for attempt in attempts(files) {
+    for attempt in attempts(files, &texts) {
         if let Some(reason) = attempt.reason {
             let finding = attempt.finding;
             let _ = writeln!(
@@ -155,7 +161,7 @@ fn text(files: &[FileReport], repository: &[Located], errors: &[RunError], fix: 
                 "Not fixed: {}:{}:{} [{}]: {reason}",
                 attempt.path.display(),
                 finding.line,
-                char_column(Some(attempt.source), finding.line, finding.column),
+                char_column(Some(attempt.lines), finding.line, finding.column),
                 finding.rule.id
             );
         }
@@ -200,7 +206,7 @@ fn text(files: &[FileReport], repository: &[Located], errors: &[RunError], fix: 
             breakdown(&shown)
         );
         // A file of another repository is never fixed.
-        let fixable = reported(files, repository)
+        let fixable = reported(files, repository, &texts)
             .iter()
             .filter(|item| item.via.is_none() && item.finding.fix.is_some())
             .count();
@@ -299,7 +305,7 @@ fn diagnostic(output: &mut String, item: &Reported) {
     let Reported {
         path,
         finding,
-        source,
+        lines,
         ref via,
         ..
     } = *item;
@@ -311,7 +317,7 @@ fn diagnostic(output: &mut String, item: &Reported) {
         finding.rule.id,
         finding.message
     );
-    let text = source.and_then(|source| source.lines().nth(finding.line.checked_sub(1)?));
+    let text = lines.and_then(|lines| lines.get(finding.line));
     let number = finding.line.to_string();
     let pad = " ".repeat(number.len());
     match (finding.line, text) {
@@ -324,7 +330,7 @@ fn diagnostic(output: &mut String, item: &Reported) {
                 "{pad}{GUTTER}-->{GUTTER:#} {}:{}:{}",
                 path.display(),
                 finding.line,
-                char_column(source, finding.line, finding.column)
+                char_column(lines, finding.line, finding.column)
             );
         }
     }
@@ -474,12 +480,60 @@ pub fn rules_json() -> String {
     format!("{report:#}\n")
 }
 
+/// A text split into lines once. `get(n)` is `text.lines().nth(n - 1)`, so a finding's line is an
+/// index, not a walk from the top of the file.
+struct Lines<'a>(Vec<&'a str>);
+
+impl<'a> Lines<'a> {
+    fn new(text: &'a str) -> Self {
+        Self(text.lines().collect())
+    }
+
+    fn get(&self, line: usize) -> Option<&'a str> {
+        self.0.get(line.checked_sub(1)?).copied()
+    }
+}
+
+/// The text a file's findings point into, and the text as read when a fix changed it.
+struct FileLines<'a> {
+    shown: Lines<'a>,
+    original: Lines<'a>,
+}
+
+/// Every text a report points into, split once. Entries line up with `files` and `repository`.
+struct Texts<'a> {
+    files: Vec<FileLines<'a>>,
+    /// `None` for a repository-wide finding, which points at no file.
+    repository: Vec<Option<Lines<'a>>>,
+}
+
+impl<'a> Texts<'a> {
+    fn new(files: &'a [FileReport], repository: &'a [Located]) -> Self {
+        Self {
+            files: files
+                .iter()
+                .map(|file| FileLines {
+                    shown: Lines::new(file.shown().0),
+                    original: Lines::new(&file.inspection.source.text),
+                })
+                .collect(),
+            repository: repository
+                .iter()
+                .map(|located| match &located.place {
+                    Place::File(source) => Some(Lines::new(source)),
+                    Place::Repository { .. } => None,
+                })
+                .collect(),
+        }
+    }
+}
+
 /// A reported finding and where it points.
 struct Reported<'a> {
     path: &'a Path,
     finding: &'a Finding,
-    /// The text the finding's lines point into; `None` for a repository-wide finding.
-    source: Option<&'a str>,
+    /// The lines the finding's span points into; `None` for a repository-wide finding.
+    lines: Option<&'a Lines<'a>>,
     /// The workflow and text a repository-wide finding is placed on in annotations and SARIF.
     anchor: Option<(&'a Path, &'a str)>,
     /// For a finding in another repository's action, the chains of `uses:` lines it is reported
@@ -512,26 +566,28 @@ fn others(n: usize) -> String {
     }
 }
 
-/// The source a scanned or followed file at `path` is reported with.
-fn source_of<'a>(files: &'a [FileReport], path: &Path) -> Option<&'a str> {
-    files
-        .iter()
-        .find(|file| file.path == path)
-        .map(|file| file.shown().0)
+/// The lines a scanned or followed file at `path` is reported with.
+fn lines_of<'a>(files: &[FileReport], texts: &'a Texts<'a>, path: &Path) -> Option<&'a Lines<'a>> {
+    let index = files.iter().position(|file| file.path == path)?;
+    Some(&texts.files[index].shown)
 }
 
 /// Where annotations, SARIF, and agent lines place `item`: its own file and span, or, for a
 /// finding in another repository's action, the scanned `uses:` line its first chain starts at,
 /// since code scanning and editors can open only files of the scanned repository. The second
 /// value is the prefix that then names the finding's own file and line in the message.
-fn placed<'a>(files: &'a [FileReport], item: &Reported<'a>) -> (Placement<'a>, String) {
+fn placed<'a>(
+    files: &[FileReport],
+    texts: &'a Texts<'a>,
+    item: &Reported<'a>,
+) -> (Placement<'a>, String) {
     let finding = item.finding;
     match &item.via {
         Some(via) => {
             let root = &via[0][0];
             let placement = Placement {
                 path: &root.path,
-                source: source_of(files, &root.path),
+                lines: lines_of(files, texts, &root.path),
                 line: root.line,
                 column: root.column,
                 end_line: root.end_line,
@@ -543,7 +599,7 @@ fn placed<'a>(files: &'a [FileReport], item: &Reported<'a>) -> (Placement<'a>, S
         None => (
             Placement {
                 path: item.path,
-                source: item.source,
+                lines: item.lines,
                 line: finding.line,
                 column: finding.column,
                 end_line: finding.end_line,
@@ -557,7 +613,7 @@ fn placed<'a>(files: &'a [FileReport], item: &Reported<'a>) -> (Placement<'a>, S
 /// A file span that a report points at.
 struct Placement<'a> {
     path: &'a Path,
-    source: Option<&'a str>,
+    lines: Option<&'a Lines<'a>>,
     line: usize,
     column: usize,
     end_line: usize,
@@ -573,16 +629,20 @@ fn via_suffix(item: &Reported) -> String {
 }
 
 /// Every reported finding: what remains after `--fix`, or everything found.
-fn reported<'a>(files: &'a [FileReport], repository: &'a [Located]) -> Vec<Reported<'a>> {
-    let workflows = files.iter().flat_map(|file| {
-        let (source, findings) = file.shown();
-        findings
+fn reported<'a>(
+    files: &'a [FileReport],
+    repository: &'a [Located],
+    texts: &'a Texts<'a>,
+) -> Vec<Reported<'a>> {
+    let workflows = files.iter().zip(&texts.files).flat_map(|(file, lines)| {
+        file.shown()
+            .1
             .iter()
             .enumerate()
             .map(move |(index, finding)| Reported {
                 path: &file.path,
                 finding,
-                source: Some(source),
+                lines: Some(&lines.shown),
                 anchor: None,
                 via: file.reached.as_ref().map(|reached| {
                     reached.through[index]
@@ -592,33 +652,36 @@ fn reported<'a>(files: &'a [FileReport], repository: &'a [Located]) -> Vec<Repor
                 }),
             })
     });
-    let repository = repository.iter().map(|located| {
-        let (source, anchor) = match &located.place {
-            Place::File(source) => (Some(source.as_str()), None),
-            Place::Repository { anchor } => {
-                let anchor = anchor.as_ref().and_then(|anchor| {
-                    let file = files.iter().find(|file| file.path == *anchor)?;
-                    Some((file.path.as_path(), file.shown().0))
-                });
-                (None, anchor)
+    let repository = repository
+        .iter()
+        .zip(&texts.repository)
+        .map(|(located, lines)| {
+            let (lines, anchor) = match &located.place {
+                Place::File(_) => (lines.as_ref(), None),
+                Place::Repository { anchor } => {
+                    let anchor = anchor.as_ref().and_then(|anchor| {
+                        let file = files.iter().find(|file| file.path == *anchor)?;
+                        Some((file.path.as_path(), file.shown().0))
+                    });
+                    (None, anchor)
+                }
+            };
+            Reported {
+                path: &located.path,
+                finding: &located.finding,
+                lines,
+                anchor,
+                via: None,
             }
-        };
-        Reported {
-            path: &located.path,
-            finding: &located.finding,
-            source,
-            anchor,
-            via: None,
-        }
-    });
+        });
     workflows.chain(repository).collect()
 }
 
 /// A proposed fix, its status, and why it is not in the file.
 struct FixReport<'a> {
     path: &'a Path,
-    /// The source `finding`'s lines point into.
-    source: &'a str,
+    /// The lines `finding`'s span points into.
+    lines: &'a Lines<'a>,
     finding: &'a Finding,
     status: &'static str,
     reason: Option<&'a str>,
@@ -626,8 +689,11 @@ struct FixReport<'a> {
 
 /// Every proposed fix. A rejected fix in a written file points at its finding among the remaining
 /// ones, whose lines an applied fix above it may have moved; any other at the original source.
-fn attempts(files: &[FileReport]) -> impl Iterator<Item = FixReport<'_>> {
-    files.iter().flat_map(|file| {
+fn attempts<'a>(
+    files: &'a [FileReport],
+    texts: &'a Texts<'a>,
+) -> impl Iterator<Item = FixReport<'a>> {
+    files.iter().zip(&texts.files).flat_map(|(file, lines)| {
         file.inspection.fix.iter().flat_map(move |outcome| {
             outcome.attempts.iter().map(move |attempt| {
                 let (status, reason) = match (&attempt.rejected, &file.unwritten) {
@@ -636,16 +702,13 @@ fn attempts(files: &[FileReport]) -> impl Iterator<Item = FixReport<'_>> {
                     (None, None) => ("applied", None),
                 };
                 let moved = attempt.remaining.filter(|_| file.unwritten.is_none());
-                let (source, finding) = match moved {
-                    Some(index) => (outcome.source.as_str(), &outcome.remaining[index]),
-                    None => (
-                        file.inspection.source.text.as_str(),
-                        &file.inspection.findings[attempt.finding],
-                    ),
+                let (lines, finding) = match moved {
+                    Some(index) => (&lines.shown, &outcome.remaining[index]),
+                    None => (&lines.original, &file.inspection.findings[attempt.finding]),
                 };
                 FixReport {
                     path: &file.path,
-                    source,
+                    lines,
                     finding,
                     status,
                     reason,
@@ -662,84 +725,220 @@ fn equivalents(rule: &Rule) -> Value {
         .collect()
 }
 
-/// A stable, versioned JSON report for scripts and the Action.
-fn json(files: &[FileReport], repository: &[Located], errors: &[RunError]) -> String {
-    let findings: Vec<Value> = reported(files, repository)
-        .into_iter()
-        .map(|item| {
-            let finding = item.finding;
-            let mut entry = json!({
-                "rule": finding.rule.id,
-                "tag": finding.rule.tag,
-                "severity": finding.severity.as_str(),
-                "path": item.path.display().to_string(),
-                "line": finding.line,
-                "column": char_column(item.source, finding.line, finding.column),
-                "end_line": finding.end_line,
-                "end_column": char_column(item.source, finding.end_line, finding.end_column),
-                "location": finding.location,
-                "message": finding.message,
-                "equivalents": equivalents(finding.rule),
-            });
-            if let Some(via) = &item.via {
-                let chains: Vec<Value> = via
+/// The stable, versioned JSON report for scripts and the Action. Each struct declares its fields in
+/// the order of their keys, which the report sorts alphabetically.
+#[derive(Serialize)]
+struct JsonReport<'a> {
+    errors: Vec<JsonError<'a>>,
+    findings: JsonFindings<'a>,
+    fixes: JsonFixes<'a>,
+    summary: JsonSummary,
+    tool: JsonTool,
+    version: u8,
+}
+
+#[derive(Serialize)]
+struct JsonError<'a> {
+    message: &'a str,
+    path: Option<Cow<'a, str>>,
+}
+
+#[derive(Serialize)]
+struct JsonSummary {
+    errors: usize,
+    files: usize,
+    findings: usize,
+    fixed: usize,
+    referenced_actions: usize,
+}
+
+#[derive(Serialize)]
+struct JsonTool {
+    name: &'static str,
+    version: &'static str,
+}
+
+/// The findings, built one at a time as they are written.
+struct JsonFindings<'a> {
+    items: Vec<Reported<'a>>,
+    files: &'a [FileReport],
+    texts: &'a Texts<'a>,
+}
+
+impl Serialize for JsonFindings<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(
+            self.items
+                .iter()
+                .map(|item| json_finding(item, self.files, self.texts)),
+        )
+    }
+}
+
+#[derive(Serialize)]
+struct JsonFinding<'a> {
+    column: usize,
+    end_column: usize,
+    end_line: usize,
+    #[serde(serialize_with = "serialize_equivalents")]
+    equivalents: &'static [(&'static str, &'static str)],
+    line: usize,
+    location: &'a str,
+    message: &'a str,
+    path: Cow<'a, str>,
+    rule: &'static str,
+    severity: &'static str,
+    tag: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    via: Option<Vec<Vec<JsonLink<'a>>>>,
+}
+
+#[derive(Serialize)]
+struct JsonLink<'a> {
+    column: usize,
+    line: usize,
+    path: Cow<'a, str>,
+    uses: &'a str,
+}
+
+#[derive(Serialize)]
+struct JsonEquivalent<'a> {
+    rule: &'a str,
+    tool: &'a str,
+}
+
+/// Each `(tool, rule)` pair of a rule as a `{"rule", "tool"}` object.
+fn serialize_equivalents<S: Serializer>(
+    pairs: &&[(&str, &str)],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(
+        pairs
+            .iter()
+            .map(|&(tool, rule)| JsonEquivalent { rule, tool }),
+    )
+}
+
+fn json_finding<'a>(
+    item: &Reported<'a>,
+    files: &'a [FileReport],
+    texts: &'a Texts<'a>,
+) -> JsonFinding<'a> {
+    let finding = item.finding;
+    let via = item.via.as_ref().map(|via| {
+        via.iter()
+            .map(|links| {
+                links
                     .iter()
-                    .map(|links| {
-                        links
-                            .iter()
-                            .map(|link| {
-                                let source = source_of(files, &link.path);
-                                json!({
-                                    "path": link.path.display().to_string(),
-                                    "line": link.line,
-                                    "column": char_column(source, link.line, link.column),
-                                    "uses": link.uses,
-                                })
-                            })
-                            .collect()
+                    .map(|link| JsonLink {
+                        column: char_column(
+                            lines_of(files, texts, &link.path),
+                            link.line,
+                            link.column,
+                        ),
+                        line: link.line,
+                        path: link.path.to_string_lossy(),
+                        uses: &link.uses,
                     })
-                    .collect();
-                entry["via"] = Value::Array(chains);
-            }
-            entry
-        })
-        .collect();
-    let fixes: Vec<Value> = attempts(files)
-        .map(|attempt| {
-            let finding = attempt.finding;
-            json!({
-                "rule": finding.rule.id,
-                "path": attempt.path.display().to_string(),
-                "line": finding.line,
-                "column": char_column(Some(attempt.source), finding.line, finding.column),
-                "location": finding.location,
-                "status": attempt.status,
-                "reason": attempt.reason,
+                    .collect()
             })
-        })
-        .collect();
-    let errors: Vec<Value> = failures(files, errors)
-        .into_iter()
-        .map(|(path, message)| {
-            let path = path.map(|path| path.display().to_string());
-            json!({ "path": path, "message": message })
-        })
-        .collect();
-    let report = json!({
-        "version": 1,
-        "tool": { "name": "crosgha", "version": env!("CARGO_PKG_VERSION") },
-        "summary": {
-            "files": files.len(),
-            "referenced_actions": files.iter().filter(|file| file.reached.is_some()).count(),
-            "findings": findings.len(),
-            "fixed": files.iter().map(FileReport::fixed).sum::<usize>(),
-            "errors": errors.len(),
-        },
-        "findings": findings,
-        "fixes": fixes,
-        "errors": errors,
+            .collect()
     });
-    format!("{report:#}\n")
+    JsonFinding {
+        column: char_column(item.lines, finding.line, finding.column),
+        end_column: char_column(item.lines, finding.end_line, finding.end_column),
+        end_line: finding.end_line,
+        equivalents: finding.rule.equivalents,
+        line: finding.line,
+        location: &finding.location,
+        message: &finding.message,
+        path: item.path.to_string_lossy(),
+        rule: finding.rule.id,
+        severity: finding.severity.as_str(),
+        tag: finding.rule.tag,
+        via,
+    }
+}
+
+/// The fixes, built one at a time as they are written.
+struct JsonFixes<'a> {
+    files: &'a [FileReport],
+    texts: &'a Texts<'a>,
+}
+
+impl Serialize for JsonFixes<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(attempts(self.files, self.texts).map(|attempt| {
+            let finding = attempt.finding;
+            JsonFix {
+                column: char_column(Some(attempt.lines), finding.line, finding.column),
+                line: finding.line,
+                location: &finding.location,
+                path: attempt.path.to_string_lossy(),
+                reason: attempt.reason,
+                rule: finding.rule.id,
+                status: attempt.status,
+            }
+        }))
+    }
+}
+
+#[derive(Serialize)]
+struct JsonFix<'a> {
+    column: usize,
+    line: usize,
+    location: &'a str,
+    path: Cow<'a, str>,
+    reason: Option<&'a str>,
+    rule: &'static str,
+    status: &'static str,
+}
+
+/// Writes the JSON report to `out`, pretty-printed with a final newline.
+fn write_json(
+    out: &mut dyn io::Write,
+    files: &[FileReport],
+    repository: &[Located],
+    errors: &[RunError],
+) -> io::Result<()> {
+    use std::io::Write as _;
+    let texts = Texts::new(files, repository);
+    let items = reported(files, repository, &texts);
+    let failed = failures(files, errors);
+    let report = JsonReport {
+        errors: failed
+            .iter()
+            .map(|&(path, message)| JsonError {
+                message,
+                path: path.map(|path| path.to_string_lossy()),
+            })
+            .collect(),
+        summary: JsonSummary {
+            errors: failed.len(),
+            files: files.len(),
+            findings: items.len(),
+            fixed: files.iter().map(FileReport::fixed).sum(),
+            referenced_actions: files.iter().filter(|file| file.reached.is_some()).count(),
+        },
+        findings: JsonFindings {
+            items,
+            files,
+            texts: &texts,
+        },
+        fixes: JsonFixes {
+            files,
+            texts: &texts,
+        },
+        tool: JsonTool {
+            name: "crosgha",
+            version: env!("CARGO_PKG_VERSION"),
+        },
+        version: 1,
+    };
+    let mut out = BufWriter::new(out);
+    serde_json::to_writer_pretty(&mut out, &report).map_err(io::Error::from)?;
+    out.write_all(b"\n")?;
+    out.flush()
 }
 
 /// Taxonomy tags outside the security dimensions (maintainability and correctness).
@@ -780,6 +979,7 @@ fn examples(id: &str) -> &'static str {
 /// https://docs.github.com/en/code-security/reference/code-scanning/sarif-files/sarif-support
 /// `partialFingerprints` is left to `upload-sarif`, which computes GitHub's line hash.
 pub fn sarif(files: &[FileReport], repository: &[Located], errors: &[RunError]) -> String {
+    let texts = Texts::new(files, repository);
     let catalog: Vec<&Rule> = rules::all().map(|(rule, _)| rule).collect();
     let descriptors: Vec<Value> = catalog
         .iter()
@@ -827,7 +1027,7 @@ pub fn sarif(files: &[FileReport], repository: &[Located], errors: &[RunError]) 
             })
         })
         .collect();
-    let results: Vec<Value> = reported(files, repository)
+    let results: Vec<Value> = reported(files, repository, &texts)
         .into_iter()
         .map(|item| {
             let finding = item.finding;
@@ -835,9 +1035,9 @@ pub fn sarif(files: &[FileReport], repository: &[Located], errors: &[RunError]) 
                 .iter()
                 .position(|rule| rule.id == finding.rule.id)
                 .unwrap_or_default();
-            let (message, location) = match (item.source, item.anchor) {
+            let (message, location) = match (item.lines, item.anchor) {
                 (Some(_), _) => {
-                    let (at, prefix) = placed(files, &item);
+                    let (at, prefix) = placed(files, &texts, &item);
                     (
                         format!(
                             "{prefix}{}: {}{}",
@@ -849,9 +1049,9 @@ pub fn sarif(files: &[FileReport], repository: &[Located], errors: &[RunError]) 
                             "artifactLocation": { "uri": artifact_uri(at.path) },
                             "region": {
                                 "startLine": at.line,
-                                "startColumn": utf16_column(at.source, at.line, at.column),
+                                "startColumn": utf16_column(at.lines, at.line, at.column),
                                 "endLine": at.end_line,
-                                "endColumn": utf16_column(at.source, at.end_line, at.end_column),
+                                "endColumn": utf16_column(at.lines, at.end_line, at.end_column),
                             },
                         })),
                     )
@@ -936,13 +1136,14 @@ pub fn sarif(files: &[FileReport], repository: &[Located], errors: &[RunError]) 
 /// `::error`/`::warning`/`::notice` workflow commands, escaped like actions/toolkit does:
 /// https://github.com/actions/toolkit/blob/main/packages/core/src/command.ts
 fn github(files: &[FileReport], repository: &[Located]) -> String {
+    let texts = Texts::new(files, repository);
     let data = |text: &str| {
         text.replace('%', "%25")
             .replace('\r', "%0D")
             .replace('\n', "%0A")
     };
     let property = |text: &str| data(text).replace(':', "%3A").replace(',', "%2C");
-    reported(files, repository)
+    reported(files, repository, &texts)
         .into_iter()
         .map(|item| {
             let finding = item.finding;
@@ -959,7 +1160,7 @@ fn github(files: &[FileReport], repository: &[Located]) -> String {
             );
             // A repository-wide finding points at the workflow its SARIF result uses, since a
             // directory is not a file; its message names the directory instead.
-            if item.source.is_none() {
+            if item.lines.is_none() {
                 let file = item
                     .anchor
                     .map(|(workflow, _)| {
@@ -972,14 +1173,14 @@ fn github(files: &[FileReport], repository: &[Located]) -> String {
                     data(&format!("{}: {message}", relative(item.path))),
                 );
             }
-            let (at, prefix) = placed(files, &item);
+            let (at, prefix) = placed(files, &texts, &item);
             // actions/toolkit: columns "cannot be sent when startLine and endLine are different
             // values".
             let columns = match at.line == at.end_line {
                 true => format!(
                     ",col={},endColumn={}",
-                    char_column(at.source, at.line, at.column),
-                    char_column(at.source, at.end_line, at.end_column)
+                    char_column(at.lines, at.line, at.column),
+                    char_column(at.lines, at.end_line, at.end_column)
                 ),
                 false => String::new(),
             };
@@ -998,16 +1199,17 @@ fn github(files: &[FileReport], repository: &[Located]) -> String {
 /// `path:line:col: severity rule: message help: summary`, one line each, like oxlint's agent
 /// format; the rule summary is the help because it states what the rule requires.
 fn agent(files: &[FileReport], repository: &[Located]) -> String {
-    reported(files, repository)
+    let texts = Texts::new(files, repository);
+    reported(files, repository, &texts)
         .into_iter()
         .map(|item| {
             let finding = item.finding;
-            let (at, prefix) = placed(files, &item);
+            let (at, prefix) = placed(files, &texts, &item);
             let line = format!(
                 "{}:{}:{}: {} {}: {prefix}{}: {}{}{} help: {}",
                 relative(at.path),
                 at.line,
-                char_column(at.source, at.line, at.column),
+                char_column(at.lines, at.line, at.column),
                 finding.severity.as_str(),
                 finding.rule.id,
                 finding.location,
@@ -1055,19 +1257,19 @@ fn artifact_uri(path: &Path) -> String {
 }
 
 /// SARIF's `columnKind` is `utf16CodeUnits`.
-fn utf16_column(source: Option<&str>, line: usize, column: usize) -> usize {
-    recount(source, line, column, |text| text.encode_utf16().count())
+fn utf16_column(lines: Option<&Lines>, line: usize, column: usize) -> usize {
+    recount(lines, line, column, |text| text.encode_utf16().count())
 }
 
 /// The other formats count characters, as GitHub's annotations do.
-fn char_column(source: Option<&str>, line: usize, column: usize) -> usize {
-    recount(source, line, column, |text| text.chars().count())
+fn char_column(lines: Option<&Lines>, line: usize, column: usize) -> usize {
+    recount(lines, line, column, |text| text.chars().count())
 }
 
 /// Finding columns count UTF-8 bytes; `unit` measures the text before one in another unit.
-fn recount(source: Option<&str>, line: usize, column: usize, unit: fn(&str) -> usize) -> usize {
-    source
-        .and_then(|source| source.lines().nth(line.checked_sub(1)?))
+fn recount(lines: Option<&Lines>, line: usize, column: usize, unit: fn(&str) -> usize) -> usize {
+    lines
+        .and_then(|lines| lines.get(line))
         .and_then(|text| text.get(..column.checked_sub(1)?))
         .map_or(column, |before| unit(before) + 1)
 }

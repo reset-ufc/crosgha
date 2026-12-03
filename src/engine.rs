@@ -5,7 +5,7 @@ use std::thread;
 
 use crate::filesystem::{self, Source};
 use crate::fix::{self, FixOutcome};
-use crate::policy::Settings;
+use crate::policy::{Calls, Settings};
 use crate::rules::{self, Call, Finding};
 use crate::workflow::Kind;
 
@@ -33,7 +33,10 @@ pub fn inspect(
     let workflow = kind.parse(source.text.clone())?;
     let findings = rules::detect_all(&workflow, settings, file)?;
     let local_actions = rules::local_actions(&workflow);
-    let calls = rules::calls(&workflow)?;
+    let calls = match settings.calls {
+        Calls::Collect => rules::calls(&workflow)?,
+        Calls::Skip => Vec::new(),
+    };
     // Without a proposal the fix pass would only scan the same source again.
     let fix = if apply_fixes && findings.iter().any(|finding| finding.fix.is_some()) {
         Some(fix::apply(workflow, &findings, settings, file)?)

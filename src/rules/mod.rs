@@ -651,6 +651,13 @@ pub(super) fn ignored(workflow: &Workflow, finding: &Finding) -> bool {
 
 /// The rule IDs that ignore comments in the YAML span at `route` name.
 pub(super) fn ignore_ids(workflow: &Workflow, route: &Route) -> Vec<String> {
+    // Most files carry no ignore comment, so the query below is skipped for them.
+    if !IGNORE_MARKERS
+        .iter()
+        .any(|marker| workflow.document.source().contains(marker))
+    {
+        return Vec::new();
+    }
     let Ok(feature) = workflow.document.query_pretty(route) else {
         return Vec::new();
     };

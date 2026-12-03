@@ -11,6 +11,7 @@ use crate::config::Config;
 use crate::filesystem::Source;
 use crate::follow::{self, Followed};
 use crate::github::{ApiError, GitHub};
+use crate::policy::Calls;
 use crate::report::{self, FileReport, RunError, Unwritten};
 use crate::rules::{self, Located, Place};
 use crate::tree::{self, Entry, LocalTree, RemoteTree, Scanned, Tree};
@@ -363,6 +364,7 @@ fn scan_remote(
         ignores: !args.no_ignores,
         min_severity: args.min_severity.as_deref().and_then(config::severity),
         hosted: hosted(&args.gh_hostname),
+        calls: calls_for(follower),
     };
     let mut files = Vec::new();
     let mut errors = Vec::new();
@@ -490,6 +492,15 @@ fn hosted(host: &str) -> bool {
         || (cfg!(debug_assertions) && std::env::var_os("CROSGHA_TEST_HOSTED").is_some())
 }
 
+/// The calls of each file are read only when they are followed (`--follow-actions`).
+fn calls_for(follower: Option<&GitHub>) -> Calls {
+    if follower.is_some() {
+        Calls::Collect
+    } else {
+        Calls::Skip
+    }
+}
+
 fn scan(args: &Args, paths: &[PathBuf], follower: Option<&GitHub>) -> Result<Scan, String> {
     // Each workflow, `.github`, and Dependabot file is paired with the index of its input path.
     let (dependabot, inputs): (Vec<_>, Vec<_>) = paths
@@ -525,6 +536,7 @@ fn scan(args: &Args, paths: &[PathBuf], follower: Option<&GitHub>) -> Result<Sca
         ignores: !args.no_ignores,
         min_severity: args.min_severity.as_deref().and_then(config::severity),
         hosted: hosted(&args.gh_hostname),
+        calls: calls_for(follower),
     };
     let inspections = per_config(
         &workflows,
@@ -906,18 +918,24 @@ fn finish(args: &Args, scan: &Scan) -> ExitCode {
     } else {
         ExitCode::SUCCESS
     };
-    let report = report::render(format, files, repository, errors, args.modes.fix);
-    emit(&report, status)
+    emit_with(status, |out| {
+        report::write(format, files, repository, errors, args.modes.fix, out)
+    })
 }
 
-/// Prints `text` and returns `status`. A reader that closed the pipe (`| head`) wanted no more
-/// output, so that ends the run quietly; any other write failure exits 2.
+/// Prints `text` and returns `status`.
 fn emit(text: &str, status: ExitCode) -> ExitCode {
-    let mut stdout = anstream::stdout();
-    match stdout
-        .write_all(text.as_bytes())
-        .and_then(|()| stdout.flush())
-    {
+    emit_with(status, |out| out.write_all(text.as_bytes()))
+}
+
+/// Writes stdout through `write` and returns `status`. A reader that closed the pipe (`| head`)
+/// wanted no more output, so that ends the run quietly; any other write failure exits 2.
+fn emit_with(
+    status: ExitCode,
+    write: impl FnOnce(&mut dyn Write) -> std::io::Result<()>,
+) -> ExitCode {
+    let mut stdout = anstream::stdout().lock();
+    match write(&mut stdout).and_then(|()| stdout.flush()) {
         Ok(()) => status,
         Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => status,
         Err(error) => {

@@ -33,6 +33,15 @@ pub struct Settings {
     /// The workflows run on github.com, so its hosted-runner retirements and service shutdowns
     /// apply; `false` for another `--gh-hostname`.
     pub hosted: bool,
+    /// `Collect` only when `--follow-actions` reads the actions each file calls.
+    pub calls: Calls,
+}
+
+/// Whether `engine::inspect` collects the actions a file calls (`rules::calls`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Calls {
+    Skip,
+    Collect,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
