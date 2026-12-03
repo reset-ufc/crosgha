@@ -62,13 +62,22 @@ jobs:
     steps:
       - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
         with:
-          egress-policy: audit
+          egress-policy: block
+          allowed-endpoints: github.com:443
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { persist-credentials: false }
 ```
 
-**How to fix.** Make `step-security/harden-runner` the first step of every job, pinned to a full commit SHA, with the
-egress policy the job needs. `--fix` does not rewrite this finding, because the monitor's version and policy are a project decision. To ignore a finding, see
+**How to fix.** Make `step-security/harden-runner` the first step of every job, pinned to a full commit SHA.
+
+- **Linux runners:** use `egress-policy: block` and list the job's hosts in `allowed-endpoints`. `audit` records
+  connections and blocks none, so use it only to collect that list.
+- **GitHub-hosted Windows and macOS runners:** use `audit`, the only mode
+  [harden-runner supports there](https://github.com/step-security/harden-runner/blob/a0aec960f8e7f7f2a0335a089fb53d28a4bedeab/README.md?plain=1#L263).
+
+The rule does not read `egress-policy` yet, so `audit` is not reported
+([#213](https://github.com/reset-ufc/crosgha/issues/213)). `--fix` does not rewrite this finding, because the monitor's
+version and policy are a project decision. To ignore a finding, see
 [ignoring findings](../configuration.md#ignoring-findings).
 
 All fixtures for this rule: [examples](../rule-examples.md#runtime-monitoring).

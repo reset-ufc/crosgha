@@ -1749,7 +1749,8 @@ jobs:
     steps:
       - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
         with:
-          egress-policy: audit
+          egress-policy: block
+          allowed-endpoints: github.com:443
       - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   reuse:
     uses: ./.github/workflows/reusable.yml
