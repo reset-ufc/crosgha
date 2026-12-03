@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.26.3](https://github.com/reset-ufc/crosgha/compare/v0.26.2...v0.26.3) (2026-12-03)
+
+
+### Documentation
+
+* **guidance:** mark background in composite steps as checked by schema-validity ([831034b](https://github.com/reset-ufc/crosgha/commit/831034b42e499b4ce30f593ec02a09bb34c1a720))
+* **guidance:** show that schema-validity checks background in composite steps ([c5aabd0](https://github.com/reset-ufc/crosgha/commit/c5aabd00988746dbc1a25e3bdf0ccad6074a4ba0))
+* list ghalint and octoscan among the migrate tools in AGENTS.md ([ff74e51](https://github.com/reset-ufc/crosgha/commit/ff74e5198e26f6e54ebed90d819e66fc5abe8756))
+* **specs:** add the project specs and keep them off the site ([22424ca](https://github.com/reset-ufc/crosgha/commit/22424cab88149e36e308541dda831b16d7ec9163))
+* **specs:** keep stories, decisions, and the definition of done in the repo ([f6fd220](https://github.com/reset-ufc/crosgha/commit/f6fd22098936addc3a978cdd4af460252119e90d))
+
 ## [0.26.2](https://github.com/reset-ufc/crosgha/compare/v0.26.1...v0.26.2) (2026-11-24)
 
 
