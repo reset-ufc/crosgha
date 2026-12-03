@@ -133,19 +133,29 @@ pub fn cooldown_file(
     Ok(found)
 }
 
+/// The Renovate names are the ones it reads on GitHub, without `package.json`, which says nothing
+/// about Renovate by existing:
+/// https://github.com/renovatebot/renovate/blob/05c5e01560437bc1e0e04ec30754ff75303459a0/lib/config/app-strings.ts#L6-L13
 const UPDATE_CONFIGS: &[&str] = &[
     ".github/dependabot.yml",
     ".github/dependabot.yaml",
     ".github/renovate.json",
+    ".github/renovate.jsonc",
     ".github/renovate.json5",
     "renovate.json",
+    "renovate.jsonc",
     "renovate.json5",
     ".renovaterc",
     ".renovaterc.json",
+    ".renovaterc.jsonc",
+    ".renovaterc.json5",
 ];
 
+/// CodeQL is its `analyze` action, as in OpenSSF Scorecard's SAST check; `upload-sarif` also
+/// uploads the results of other tools:
+/// https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/checks/raw/sast.go#L58
 const SCANNERS: &[(&str, &str)] = &[
-    ("CodeQL", "github/codeql-action/"),
+    ("CodeQL", "github/codeql-action/analyze"),
     ("dependency review", "actions/dependency-review-action"),
     ("OpenSSF Scorecard", "ossf/scorecard-action"),
 ];
@@ -155,7 +165,7 @@ pub fn tooling(
     _honor_ignores: bool,
     _options: Options,
 ) -> Result<Vec<Located>, String> {
-    let mut workflows = String::new();
+    let mut unused = SCANNERS.to_vec();
     let names = tree.files(".github/workflows")?;
     let yaml = names
         .iter()
@@ -167,7 +177,17 @@ pub fn tooling(
             .ok()
             .flatten()
             .unwrap_or_default();
-        workflows.push_str(&source.to_ascii_lowercase());
+        // Parsing is the slow part, so only a file that names a scanner is parsed.
+        let text = source.to_ascii_lowercase();
+        if !unused.iter().any(|(_, action)| text.contains(action)) {
+            continue;
+        }
+        let Ok(workflow) = Workflow::parse_yaml(source) else {
+            continue;
+        };
+        let jobs = common::jobs(&workflow);
+        let steps: Vec<_> = jobs.iter().flat_map(common::steps).collect();
+        unused.retain(|(_, action)| !steps.iter().any(|step| step.uses_action(action)));
     }
     let mut missing = Vec::new();
     let mut updated = false;
@@ -180,11 +200,7 @@ pub fn tooling(
     if !updated {
         missing.push("automated dependency updates (Dependabot or Renovate)".to_owned());
     }
-    for (name, action) in SCANNERS {
-        if !workflows.contains(action) {
-            missing.push(format!("{name} workflow"));
-        }
-    }
+    missing.extend(unused.iter().map(|(name, _)| format!("{name} workflow")));
     Ok(missing
         .into_iter()
         .map(|what| Located {

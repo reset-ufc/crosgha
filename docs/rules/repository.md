@@ -11,15 +11,16 @@ Repositories should run dependency updates, CodeQL, dependency review, and OpenS
 |---|---|---|---|---|
 | note | auditor | repository | none | none |
 
-**What it reports.** Four separate findings, one per missing piece. The first is reported when none of the eight update
-configs exists: `.github/dependabot.yml`, `.github/dependabot.yaml`, `.github/renovate.json`,
-`.github/renovate.json5`, `renovate.json`, `renovate.json5`, `.renovaterc`, `.renovaterc.json`. The other three are
-reported when the text of the `.github/workflows/*.yml` and `*.yaml` files, read without case, holds no
-`github/codeql-action/`, no `actions/dependency-review-action`, and no `ossf/scorecard-action`. Text is matched, not
-YAML: a mention in a comment counts, and a workflow that calls one of those actions through another action is not
-recognized. Apart from the update configs, it reads nothing outside `.github/workflows`, and inline ignore comments and
-the config `ignore` entries do not apply to it, because its findings apply to the whole repository. Disable it with
-`rules.missing-security-tooling.disable` ([configuration](../configuration.md#config-file)).
+**What it reports.** Four separate findings, one per missing piece. The first is reported when no update config exists:
+`.github/dependabot.yml` or `.yaml`, `.renovaterc`, or a `renovate.json`, `.github/renovate.json`, or `.renovaterc.json`
+(also with the extensions `.jsonc` and `.json5`). The other three are reported when no step of the
+`.github/workflows/*.yml` and `*.yaml` files uses `github/codeql-action/analyze`, `actions/dependency-review-action`, or
+`ossf/scorecard-action`. The names are read without case. A step that calls one of them through another action or a
+reusable workflow is not recognized, and neither is CodeQL's default setup, which has no workflow file. What an update
+config or a scanner step is set to do is not read. Apart from the update configs, it reads nothing outside
+`.github/workflows`, and inline ignore comments and the config `ignore` entries do not apply to it, because its findings
+apply to the whole repository. Disable it with `rules.missing-security-tooling.disable`
+([configuration](../configuration.md#config-file)).
 
 **Why it matters.** Fares et al. (arXiv [2601.14455](https://arxiv.org/abs/2601.14455), hardening gap FGB-05) and
 StepSecurity's secure-repo checks cover these controls

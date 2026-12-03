@@ -47,6 +47,16 @@ fn missing_release_cooldown_and_missing_security_tooling_check_the_repository() 
         );
     }
 
+    // Comments, scripts, and another tool's SARIF upload name the scanners without running them.
+    // Renovate reads `.renovaterc.json5`, so updates are automated.
+    let mentioned = scan("mentioned-tooling");
+    let tooling = diagnostics(&mentioned, "missing-security-tooling");
+    assert_eq!(tooling.len(), 3, "{mentioned}");
+    assert!(
+        !mentioned.contains("automated dependency updates"),
+        "{mentioned}"
+    );
+
     // Dependabot waits 3 days even without `cooldown`, which meets a 3-day minimum.
     let output = bin()
         .args([

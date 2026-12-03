@@ -10,7 +10,7 @@ the version read on 3 December 2026; CIS controls are cited by number.
 
 Covered means that a rule looks for what the standard asks. A rule recognizes the forms described under its
 [catalog](rules.md) entry, so a clean report is not proof of compliance: a checksum command counts as verification
-whatever it checks, and a scanner counts when a workflow names it. Rules that query the GitHub API
+whatever it checks, and a scanner counts whatever its settings are. Rules that query the GitHub API
 ([online rules](configuration.md#online-rules)) run only with a token.
 
 ## OWASP Top 10 CI/CD Security Risks
@@ -38,7 +38,7 @@ whatever it checks, and a scanner counts when a workflow names it. Rules that qu
 | Control | Recommendation | crosgha |
 |---|---|---|
 | [line 50](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L50) | Make the default `GITHUB_TOKEN` read-only in the repository settings. | [`repo-org-settings`](rule-examples.md#repo-org-settings) (needs a token with Administration read access) |
-| [line 32](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L32) | Scan the workflows with CodeQL. | [`missing-security-tooling`](rule-examples.md#missing-security-tooling) (only looks for `github/codeql-action/` in a workflow, not for `language: actions`) |
+| [line 32](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L32) | Scan the workflows with CodeQL. | [`missing-security-tooling`](rule-examples.md#missing-security-tooling) (only looks for a `github/codeql-action/analyze` step, not for `language: actions`) |
 | [line 56](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L56) | Monitor and restrict egress from GitHub-hosted runners. | [`runtime-monitoring`](rule-examples.md#runtime-monitoring) (requires harden-runner, not a blocking egress policy) |
 | [line 62](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L62) | Do not use self-hosted runners in public repositories. | [`self-hosted-runner`](rule-examples.md#self-hosted-runner) (only workflows with triggers an outsider can start) |
 | [line 95](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L95) | Turn caching off in release and publishing workflows. | [`cache-poisoning`](rule-examples.md#cache-poisoning) (the release builds the rule recognizes) |
@@ -94,7 +94,7 @@ whatever it checks, and a scanner counts when a workflow names it. Rules that qu
 | [Pinned-Dependencies](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L528) | Pin the actions and images of build workflows by hash. | [`unpinned-action`](rule-examples.md#unpinned-action) (`uses` lines and container images, not commands in `run`) |
 | [Pinned-Dependencies](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L526) | Commit lock files. | not checked: no rule checks lock files |
 | [Pinned-Dependencies](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L527) | Pin Dockerfile dependencies by hash. | not checked: no rule reads Dockerfiles |
-| [SAST](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L556) | Run CodeQL in CI. | [`missing-security-tooling`](rule-examples.md#missing-security-tooling) (only looks for `github/codeql-action/` in a workflow) |
+| [SAST](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L556) | Run CodeQL in CI. | [`missing-security-tooling`](rule-examples.md#missing-security-tooling) (only looks for a `github/codeql-action/analyze` step) |
 | [SBOM](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L562) | Keep an SBOM. | not checked: no rule checks for one |
 | [Security-Policy](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L626) | Keep a `SECURITY.md`. | not checked: no rule checks for one |
 | [Signed-Releases](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L634) | Sign release artifacts. | not checked: no rule checks signing or attestation |
@@ -113,8 +113,8 @@ whatever it checks, and a scanner counts when a workflow names it. Rules that qu
 | [OSPS-BR-06.01](https://github.com/ossf/security-baseline/blob/67734b36f91086e3ef187e4e08ee926b5d1c3ac8/baseline/OSPS-BR.yaml#L197) | Sign releases, or list their hashes in a signed manifest. | not checked: no rule checks signing or attestation |
 | [OSPS-BR-07.01](https://github.com/ossf/security-baseline/blob/67734b36f91086e3ef187e4e08ee926b5d1c3ac8/baseline/OSPS-BR.yaml#L219) | Keep unencrypted secrets out of the repository. | [`hardcoded-credentials`](rule-examples.md#hardcoded-credentials) (workflow and action files only) |
 | [OSPS-QA-02.02](https://github.com/ossf/security-baseline/blob/67734b36f91086e3ef187e4e08ee926b5d1c3ac8/baseline/OSPS-QA.yaml#L74) | Ship an SBOM with compiled releases. | not checked: no rule checks for one |
-| [OSPS-VM-05.03](https://github.com/ossf/security-baseline/blob/67734b36f91086e3ef187e4e08ee926b5d1c3ac8/baseline/OSPS-VM.yaml#L164) | Check every change for malicious or vulnerable dependencies. | [`missing-security-tooling`](rule-examples.md#missing-security-tooling) (only looks for `actions/dependency-review-action` in a workflow) |
-| [OSPS-VM-06.02](https://github.com/ossf/security-baseline/blob/67734b36f91086e3ef187e4e08ee926b5d1c3ac8/baseline/OSPS-VM.yaml#L205) | Check every change with static analysis. | [`missing-security-tooling`](rule-examples.md#missing-security-tooling) (only looks for `github/codeql-action/` in a workflow) |
+| [OSPS-VM-05.03](https://github.com/ossf/security-baseline/blob/67734b36f91086e3ef187e4e08ee926b5d1c3ac8/baseline/OSPS-VM.yaml#L164) | Check every change for malicious or vulnerable dependencies. | [`missing-security-tooling`](rule-examples.md#missing-security-tooling) (only looks for an `actions/dependency-review-action` step) |
+| [OSPS-VM-06.02](https://github.com/ossf/security-baseline/blob/67734b36f91086e3ef187e4e08ee926b5d1c3ac8/baseline/OSPS-VM.yaml#L205) | Check every change with static analysis. | [`missing-security-tooling`](rule-examples.md#missing-security-tooling) (only looks for a `github/codeql-action/analyze` step) |
 
 ## OpenSSF S2C2F
 
