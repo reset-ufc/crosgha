@@ -5,6 +5,10 @@ repo_url: https://github.com/reset-ufc/crosgha
 repo_name: reset-ufc/crosgha
 edit_uri: edit/master/docs/
 
+# Working specs for contributors and agents, not site pages.
+exclude_docs: |
+  /specs/
+
 # `--strict` turns these warnings into a failed build.
 validation:
   anchors: warn

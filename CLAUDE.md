@@ -45,6 +45,8 @@ It is listed in `.git/info/exclude` and never committed.
 
 ## Rules
 
+Before creating, editing, or moving a file, read the accepted entries in `docs/specs/project/decisions.md` whose Affects match its old or new path. When you move or rename a matched file, update that Affects pattern.
+
 1. **Independence.** Allowed dependencies are infrastructure crates only:
    - YAML crates, pinned exactly with `=` in `Cargo.toml`: `yamlpath`, `yamlpatch`, `yaml_serde`
    - generic crates, with caret requirements: `anstream`, `anstyle`, `clap`, `serde`, `serde_json`, `ureq`
