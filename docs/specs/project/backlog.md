@@ -1,29 +1,29 @@
 # Backlog
 
-- [ ] #195 Trigger filters: report filters that GitHub rejects or misreads.
-- [ ] #196 Value limits: check the value limits of the workflow syntax.
-- [ ] #198 Action metadata: check the rules that schema-validity skips.
-- [ ] #197 Reusable workflows: check local calls against the called file.
-- [ ] #202 workflow_run chains: report chains deeper than GitHub runs.
-- [ ] #199 Secure use: extend secret and environment checks to GitHub's list.
-- [ ] #200 OIDC and attestation: report steps without the permissions they need.
-- [ ] #201 Lockfile: check the workflow dependency lockfile.
-- [ ] #81 Immutable releases: enable them on GitHub.
-- [ ] #82 Marketplace: list the Action on the GitHub Marketplace.
 - [ ] #209 Comment workflows: report pull request code run on `issue_comment`. Done in `next`.
 - [ ] #210 Security tooling: count only steps that run a scanner. Done in `next`.
 - [ ] #211 Action: accept `strict-collection`. Done in `next`.
+- [ ] #195 Trigger filters: report filters that GitHub rejects or misreads. Done in `next`.
+- [ ] #196 Value limits: check the value limits of the workflow syntax. Partly in `next`.
+- [ ] #198 Action metadata: check the rules that schema-validity skips. Partly in `next`.
 - [ ] #224 CLI: refuse a `--sarif-file` that is a workflow.
-- [ ] #220 Performance: bring the musl binary close to a glibc build.
+- [ ] #220 Performance: bring the musl binary close to a glibc build. Partly in `next`.
 - [ ] #225 Release: write down the merge order.
+- [ ] #197 Reusable workflows: check local calls against the called file.
+- [ ] #202 workflow_run chains: report chains deeper than GitHub runs.
+- [ ] #199 Secure use: extend secret and environment checks to GitHub's list.
 - [ ] #215 Secrets: report job-level `env`, printed secrets, and the rest of the group.
 - [ ] #214 Inputs: report workflow inputs expanded into scripts.
-- [ ] #212 Containers: report `--privileged`.
 - [ ] #222 Comment and label workflows: check the actor and the ref.
+- [ ] #212 Containers: report `--privileged`.
+- [ ] #200 OIDC and attestation: report steps without the permissions they need.
 - [ ] #217 Lock files: report installs that ignore them.
 - [ ] #216 Releases: report a missing signature, attestation, or SBOM.
 - [ ] #218 Deployments: report a missing `environment` and unguarded auto-merge.
 - [ ] #213 Egress: report harden-runner that only audits.
+- [ ] #201 Lockfile: check the workflow dependency lockfile.
 - [ ] #221 Scanners: look for secret, license, and workflow scanners.
 - [ ] #219 Repository files: report a missing `SECURITY.md` and code owners.
 - [ ] #223 Dockerfiles and lock files: decide the scope, then check pins.
+- [ ] #81 Immutable releases: enable them on GitHub.
+- [ ] #82 Marketplace: list the Action on the GitHub Marketplace.
