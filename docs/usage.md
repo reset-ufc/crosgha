@@ -131,9 +131,7 @@ Request cost, cached for the whole run, failures included:
 | 1 per distinct action and commit | `action.yml` |
 | 0 or 1 per distinct action and commit | `action.yaml`, only when `action.yml` is missing |
 
-The test API charges 20 requests for `tests/fixtures/follow/caller/.github/workflows/ci.yml`: 9 ref lookups (6
-resolve, 3 name nothing) and 11 file reads. Of the reads, 9 are for the 8 actions read (one has only `action.yaml`),
-and 2 are for a SHA the repository lacks. `GITHUB_TOKEN` gets "1,000 requests per hour per repository"
+`GITHUB_TOKEN` gets "1,000 requests per hour per repository"
 ([rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)), shared with the online
 rules and the rest of the job.
 

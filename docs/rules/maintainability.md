@@ -1067,20 +1067,8 @@ after [Fixes](../fixes.md). Running it on the example changes the one line:
 +        run: echo "version=$(git describe --tags)" >> "${GITHUB_OUTPUT}"
 ```
 
-| Before | After |
-|---|---|
-| `echo "::set-output name=x::1"` | `echo "x=1" >> "${GITHUB_OUTPUT}"` |
-| `echo "::save-state name=x::1"` | `echo "x=1" >> "${GITHUB_STATE}"` |
-| `echo "::set-env name=X::1"` | `echo "X=1" >> "${GITHUB_ENV}"` |
-| `echo "::add-path::/opt/bin"` | `printf '%s\n' "/opt/bin" >> "${GITHUB_PATH}"` |
-
-A step stays unfixed when it does not run bash or sh, or its script is a folded or quoted YAML scalar. It also stays
-unfixed when a line is not exactly one `echo` with one argument, or when the name or the value holds something the new
-form cannot carry: a non-literal name, the value's own quote, a trailing `\`, or an unquoted glob or substitution. An
-`add-path` path that holds `\`, or is unquoted with a space or `$`, also stays unfixed, as does a script that holds
-`%25`, `%0D`, or `%0A`. Last, a command in a heredoc, a quoted string that spans lines, or a line continued with `\`
-stays unfixed, as do `$'...'` quoting and any rewrite that would add a finding. A value that expands to several lines at
-run time changes behavior, so use the
+The other three commands, and the scripts that stay unfixed, are listed in [Fixes](../fixes.md). A value that expands to
+several lines at run time changes behavior, so use the
 [multiline syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#multiline-strings)
 for it. The opt-out variables are never fixed: delete the `env` entry, and for the Node 20 opt-out upgrade the action to
 a release that runs on Node 24. To ignore a finding, see [ignoring findings](../configuration.md#ignoring-findings).

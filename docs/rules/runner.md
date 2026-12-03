@@ -13,8 +13,8 @@ Jobs should start with a runtime monitor such as harden-runner.
 
 **What it reports.** Every job that has steps, unless its first step is `step-security/harden-runner`, matched without
 case. A monitor placed anywhere but first does not count, and neither does a local action named like one. Four kinds of
-job are skipped: jobs whose labels include `ubuntu-slim`; jobs with a `container` on a GitHub-hosted runner (harden-runner needs
-`sudo` on the VM); reusable-workflow callers, which have no steps of their own; and jobs whose steps all sit inside a
+job are skipped: jobs whose labels include `ubuntu-slim`; jobs with a `container` whose labels do not include
+`self-hosted` (harden-runner needs `sudo` on the VM); reusable-workflow callers, which have no steps of their own; and jobs whose steps all sit inside a
 `parallel` block.
 
 **Why it matters.** StepSecurity's `harden-runner-integration` check requires a runtime monitor as each job's first step

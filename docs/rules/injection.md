@@ -545,8 +545,8 @@ Caches must not be writable from low-trust triggers or restored into release bui
 reusable workflow without `cache-mode` while the workflow sets none, because the called workflow may ask for writes. On
 `pull_request_target` or `workflow_run`, a cache saved after the step that checked out the pull request's head: the save
 lands in the base branch's cache scope, and the setup actions save in a post step at the end of the job, with
-`setup-node` from v5 caching when `package.json` has a `packageManager` field, unless `package-manager-cache: false` is
-set. In a release build (the `release` trigger, or `push` with `tags`), any step that uses a cache at all.
+`setup-node` from v5 counted as caching unless `package-manager-cache: false` is set, because it caches when
+`package.json`, which crosgha does not read, has a `packageManager` field. In a release build (the `release` trigger, or `push` with `tags`), any step that uses a cache at all.
 `actions/cache/save` counts only when it runs after the checkout, and `actions/cache/restore` never saves.
 
 **Why it matters.** A cache the attacker's run writes is restored by later trusted runs, so build output, dependency

@@ -4,9 +4,14 @@ Which recommendation of a published standard each rule checks. Read it to see wh
 does not. GitHub's own documentation is mapped in [What GitHub's documentation asks](github-guidance.md).
 
 Only recommendations that a workflow, an action, or a file of the repository can show are listed. The standards also
-cover people, processes, and platform settings, which crosgha cannot see. Of the 80 rows below, 8 are covered, 44 are
-covered partly (the text in parentheses is the limit), and 28 are not checked. Each link opens the exact line of the
-standard at the version read on 3 December 2026.
+cover people, processes, and platform settings, which crosgha cannot see. Of the 96 rows below, 4 are covered, 57 are
+covered partly (the text in parentheses is the limit), and 35 are not checked. Links open the line of the standard at
+the version read on 3 December 2026; CIS controls are cited by number.
+
+Covered means that a rule looks for what the standard asks. A rule recognizes the forms described under its
+[catalog](rules.md) entry, so a clean report is not proof of compliance: a checksum command counts as verification
+whatever it checks, and a scanner counts when a workflow names it. Rules that query the GitHub API
+([online rules](configuration.md#online-rules)) run only with a token.
 
 ## OWASP Top 10 CI/CD Security Risks
 
@@ -18,6 +23,8 @@ standard at the version read on 3 December 2026.
 | [CICD-SEC-3](https://github.com/OWASP/www-project-top-10-ci-cd-security-risks/blob/74b2c790d5512998f232480dde61d4d42fa692ae/CICD-SEC-03-Dependency-Chain-Abuse.md?plain=1#L56) | Run install scripts without access to secrets. | not checked: no rule relates install steps to the secrets they can read |
 | [CICD-SEC-4](https://github.com/OWASP/www-project-top-10-ci-cd-security-risks/blob/74b2c790d5512998f232480dde61d4d42fa692ae/CICD-SEC-04-Poisoned-Pipeline-Execution.md?plain=1#L192) | Run unreviewed code on isolated nodes. | [`self-hosted-runner`](rule-examples.md#self-hosted-runner) (only workflows with triggers an outsider can start) |
 | [CICD-SEC-4](https://github.com/OWASP/www-project-top-10-ci-cd-security-risks/blob/74b2c790d5512998f232480dde61d4d42fa692ae/CICD-SEC-04-Poisoned-Pipeline-Execution.md?plain=1#L197) | Give each pipeline only the credentials it needs. | [`secrets-exposure`](rule-examples.md#secrets-exposure), [`excessive-permissions`](rule-examples.md#excessive-permissions) (only workflow-level secrets, bulk reads of `secrets`, and broad tokens) |
+| [CICD-SEC-5](https://github.com/OWASP/www-project-top-10-ci-cd-security-risks/blob/74b2c790d5512998f232480dde61d4d42fa692ae/CICD-SEC-05-Insufficient-PBAC.md?plain=1#L44) | Give each pipeline and step only the secrets it needs. | [`secrets-exposure`](rule-examples.md#secrets-exposure), [`secrets-inherit`](rule-examples.md#secrets-inherit) (workflow-level secrets, bulk reads, and `secrets: inherit`) |
+| [CICD-SEC-5](https://github.com/OWASP/www-project-top-10-ci-cd-security-risks/blob/74b2c790d5512998f232480dde61d4d42fa692ae/CICD-SEC-05-Insufficient-PBAC.md?plain=1#L49) | Do not give build nodes unlimited access to the internet. | [`runtime-monitoring`](rule-examples.md#runtime-monitoring) (requires harden-runner, not a blocking egress policy) |
 | [CICD-SEC-6](https://github.com/OWASP/www-project-top-10-ci-cd-security-risks/blob/74b2c790d5512998f232480dde61d4d42fa692ae/CICD-SEC-06-Insufficient-Credential-Hygiene.md?plain=1#L45) | Prefer temporary credentials over static ones. | not checked: no rule reports long-lived cloud keys passed to login actions |
 | [CICD-SEC-6](https://github.com/OWASP/www-project-top-10-ci-cd-security-risks/blob/74b2c790d5512998f232480dde61d4d42fa692ae/CICD-SEC-06-Insufficient-Credential-Hygiene.md?plain=1#L47) | Detect secrets pushed to the repository. | [`hardcoded-credentials`](rule-examples.md#hardcoded-credentials) (only workflow and action files; no rule asks for a secret scanner) |
 | [CICD-SEC-6](https://github.com/OWASP/www-project-top-10-ci-cd-security-risks/blob/74b2c790d5512998f232480dde61d4d42fa692ae/CICD-SEC-06-Insufficient-Credential-Hygiene.md?plain=1#L49) | Keep secrets out of the console output. | not checked: no rule reports a `run` step that prints a secret |
@@ -30,16 +37,21 @@ standard at the version read on 3 December 2026.
 
 | Control | Recommendation | crosgha |
 |---|---|---|
+| [line 50](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L50) | Make the default `GITHUB_TOKEN` read-only in the repository settings. | [`repo-org-settings`](rule-examples.md#repo-org-settings) (needs a token with Administration read access) |
 | [line 32](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L32) | Scan the workflows with CodeQL. | [`missing-security-tooling`](rule-examples.md#missing-security-tooling) (only looks for `github/codeql-action/` in a workflow, not for `language: actions`) |
 | [line 56](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L56) | Monitor and restrict egress from GitHub-hosted runners. | [`runtime-monitoring`](rule-examples.md#runtime-monitoring) (requires harden-runner, not a blocking egress policy) |
 | [line 62](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L62) | Do not use self-hosted runners in public repositories. | [`self-hosted-runner`](rule-examples.md#self-hosted-runner) (only workflows with triggers an outsider can start) |
 | [line 95](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L95) | Turn caching off in release and publishing workflows. | [`cache-poisoning`](rule-examples.md#cache-poisoning) (the release builds the rule recognizes) |
-| [line 115](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L115) | Avoid triggers that run untrusted code with privileges. | [`dangerous-trigger`](rule-examples.md#dangerous-trigger) |
+| [line 103](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L103) | Limit the tools of AI assistants that outsiders can reach. | [`llm-prompt-injection`](rule-examples.md#llm-prompt-injection) (reports untrusted input and triggers, not the tools the agent may use) |
+| [line 115](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L115) | Avoid `pull_request_target`. | [`dangerous-trigger`](rule-examples.md#dangerous-trigger) |
 | [line 118](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L118) | Never check out and run untrusted code in those workflows. | [`pwn-request`](rule-examples.md#pwn-request) (`pull_request_target` and `workflow_run`) |
+| [line 125](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L125) | Verify artifacts of other workflows before using them. | [`artifact-poisoning`](rule-examples.md#artifact-poisoning) (reports where recognized download actions extract on `workflow_run`, not missing verification) |
 | [line 136](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L136) | Check the actor before acting on `issue_comment`. | not checked: no rule checks the actor's authorization |
 | [line 137](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L137) | Check out only a trusted commit SHA on `issue_comment`. | not checked: no rule checks that checkout |
+| [line 141](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L141) | Check the actor who applies a label that starts a workflow. | not checked: no rule checks the actor's authorization |
+| [line 146](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L146) | Check out only immutable references. | not checked: no rule requires a SHA in the `ref` of actions/checkout |
 | [line 157](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L157) | Pin actions and reusable workflows to a commit SHA. | [`unpinned-action`](rule-examples.md#unpinned-action) |
-| [line 159](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L159) | Check that the commit belongs to the action's repository. | [`impostor-commit`](rule-examples.md#impostor-commit) |
+| [line 159](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L159) | Check that the commit belongs to the action's repository. | [`impostor-commit`](rule-examples.md#impostor-commit) (the default branch and tags only) |
 | [line 164](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L164) | Or use a workflow dependency lockfile. | not checked: no rule reads `.github/workflows/actions.lock` |
 | [line 173](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L173) | Update actions automatically. | [`missing-security-tooling`](rule-examples.md#missing-security-tooling) (only looks for a Dependabot or Renovate file) |
 | [line 174](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L174) | Delay the adoption of new releases. | [`missing-release-cooldown`](rule-examples.md#missing-release-cooldown) (Dependabot only) |
@@ -48,6 +60,7 @@ standard at the version read on 3 December 2026.
 | [line 187](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L187) | Never expand a context into `run` or similar code. | [`script-injection`](rule-examples.md#script-injection) (only contexts an outsider controls) |
 | [line 194](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L194) | Replace static credentials with OIDC. | not checked: no rule reports long-lived cloud keys passed to login actions |
 | [line 203](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L203) | Pass secrets to the step, not to the job. | [`secrets-exposure`](rule-examples.md#secrets-exposure) (workflow-level `env` only, not job-level) |
+| [line 204](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L204) | Prefer environment-level secrets. | not checked: no rule checks `environment` on jobs that read secrets |
 | [line 209](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L209) | Pass a reusable workflow only the secrets it needs. | [`secrets-inherit`](rule-examples.md#secrets-inherit) (reports `secrets: inherit`, not unneeded secrets) |
 | [line 214](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L214) | Mask sensitive values that are not secrets. | not checked: no rule checks `::add-mask::` |
 | [line 219](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L219) | Scan for secrets in pre-commit and in pull requests. | not checked: no rule looks for a secret scanner |
@@ -67,6 +80,7 @@ standard at the version read on 3 December 2026.
 | Control | Recommendation | crosgha |
 |---|---|---|
 | [Distribute provenance](https://github.com/slsa-framework/slsa/blob/0431197c0e55240cfe0f8606a55929bfcedb813a/spec/build-requirements.md?plain=1#L120) | Distribute provenance to the consumers of the artifact. | not checked: no rule checks signing or attestation |
+| [Provenance exists](https://github.com/slsa-framework/slsa/blob/0431197c0e55240cfe0f8606a55929bfcedb813a/spec/build-requirements.md?plain=1#L164) | Generate provenance that identifies the artifact by digest. | not checked: no rule checks signing or attestation |
 | [Poison the build cache](https://github.com/slsa-framework/slsa/blob/0431197c0e55240cfe0f8606a55929bfcedb813a/spec/threats.md?plain=1#L576) | Isolate build caches between builds. | [`cache-poisoning`](rule-examples.md#cache-poisoning) (the cache modes and saves the rule recognizes) |
 | [Use a compromised build tool](https://github.com/slsa-framework/slsa/blob/0431197c0e55240cfe0f8606a55929bfcedb813a/spec/threats.md?plain=1#L1115) | Verify build tools before using them. | [`unverified-remote-script`](rule-examples.md#unverified-remote-script) (downloads that a script runs) |
 
@@ -75,9 +89,9 @@ standard at the version read on 3 December 2026.
 | Control | Recommendation | crosgha |
 |---|---|---|
 | [Dangerous-Workflow](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L294) | Do not check out untrusted code in a privileged trigger. | [`pwn-request`](rule-examples.md#pwn-request) |
-| [Dangerous-Workflow](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L302) | Do not expand untrusted contexts into scripts. | [`script-injection`](rule-examples.md#script-injection) |
-| [Dependency-Update-Tool](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L320) | Use a dependency update tool. | [`missing-security-tooling`](rule-examples.md#missing-security-tooling) |
-| [Pinned-Dependencies](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L528) | Pin the actions and images of build workflows by hash. | [`unpinned-action`](rule-examples.md#unpinned-action) |
+| [Dangerous-Workflow](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L302) | Do not expand untrusted contexts into scripts. | [`script-injection`](rule-examples.md#script-injection) (expansions into `run` and github-script) |
+| [Dependency-Update-Tool](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L320) | Use a dependency update tool. | [`missing-security-tooling`](rule-examples.md#missing-security-tooling) (only looks for a Dependabot or Renovate file) |
+| [Pinned-Dependencies](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L528) | Pin the actions and images of build workflows by hash. | [`unpinned-action`](rule-examples.md#unpinned-action) (`uses` lines and container images, not commands in `run`) |
 | [Pinned-Dependencies](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L526) | Commit lock files. | not checked: no rule checks lock files |
 | [Pinned-Dependencies](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L527) | Pin Dockerfile dependencies by hash. | not checked: no rule reads Dockerfiles |
 | [SAST](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L556) | Run CodeQL in CI. | [`missing-security-tooling`](rule-examples.md#missing-security-tooling) (only looks for `github/codeql-action/` in a workflow) |
@@ -91,6 +105,7 @@ standard at the version read on 3 December 2026.
 
 | Control | Recommendation | crosgha |
 |---|---|---|
+| [OSPS-AC-04.01](https://github.com/ossf/security-baseline/blob/67734b36f91086e3ef187e4e08ee926b5d1c3ac8/baseline/OSPS-AC.yaml#L106) | Default a task without permissions to the lowest ones. | [`repo-org-settings`](rule-examples.md#repo-org-settings), [`missing-permissions-block`](rule-examples.md#missing-permissions-block) (the repository setting needs a token with Administration read access) |
 | [OSPS-AC-04.02](https://github.com/ossf/security-baseline/blob/67734b36f91086e3ef187e4e08ee926b5d1c3ac8/baseline/OSPS-AC.yaml#L119) | Give each CI job the least privilege. | [`excessive-permissions`](rule-examples.md#excessive-permissions), [`workflow-level-permissions`](rule-examples.md#workflow-level-permissions) (does not know which scopes a job needs) |
 | [OSPS-BR-01.01](https://github.com/ossf/security-baseline/blob/67734b36f91086e3ef187e4e08ee926b5d1c3ac8/baseline/OSPS-BR.yaml#L25) | Sanitize untrusted metadata before a pipeline uses it. | [`script-injection`](rule-examples.md#script-injection) (expansions into `run` and github-script) |
 | [OSPS-BR-01.03](https://github.com/ossf/security-baseline/blob/67734b36f91086e3ef187e4e08ee926b5d1c3ac8/baseline/OSPS-BR.yaml#L47) | Keep untrusted code away from privileged credentials. | [`pwn-request`](rule-examples.md#pwn-request) (`pull_request_target` and `workflow_run`) |
@@ -99,7 +114,7 @@ standard at the version read on 3 December 2026.
 | [OSPS-BR-07.01](https://github.com/ossf/security-baseline/blob/67734b36f91086e3ef187e4e08ee926b5d1c3ac8/baseline/OSPS-BR.yaml#L219) | Keep unencrypted secrets out of the repository. | [`hardcoded-credentials`](rule-examples.md#hardcoded-credentials) (workflow and action files only) |
 | [OSPS-QA-02.02](https://github.com/ossf/security-baseline/blob/67734b36f91086e3ef187e4e08ee926b5d1c3ac8/baseline/OSPS-QA.yaml#L74) | Ship an SBOM with compiled releases. | not checked: no rule checks for one |
 | [OSPS-VM-05.03](https://github.com/ossf/security-baseline/blob/67734b36f91086e3ef187e4e08ee926b5d1c3ac8/baseline/OSPS-VM.yaml#L164) | Check every change for malicious or vulnerable dependencies. | [`missing-security-tooling`](rule-examples.md#missing-security-tooling) (only looks for `actions/dependency-review-action` in a workflow) |
-| [OSPS-VM-06.02](https://github.com/ossf/security-baseline/blob/67734b36f91086e3ef187e4e08ee926b5d1c3ac8/baseline/OSPS-VM.yaml#L199) | Check every change with static analysis. | [`missing-security-tooling`](rule-examples.md#missing-security-tooling) (only looks for `github/codeql-action/` in a workflow) |
+| [OSPS-VM-06.02](https://github.com/ossf/security-baseline/blob/67734b36f91086e3ef187e4e08ee926b5d1c3ac8/baseline/OSPS-VM.yaml#L205) | Check every change with static analysis. | [`missing-security-tooling`](rule-examples.md#missing-security-tooling) (only looks for `github/codeql-action/` in a workflow) |
 
 ## OpenSSF S2C2F
 
@@ -107,9 +122,12 @@ standard at the version read on 3 December 2026.
 |---|---|---|
 | [ING-3](https://github.com/ossf/s2c2f/blob/d0f0a7fbbc6cc6cb6a248cbc9e98c3d8cf3b189a/specification/framework.md?plain=1#L312) | Block known malicious components with a deny list. | [`forbidden-action`](rule-examples.md#forbidden-action) (actions only) |
 | [SCA-1](https://github.com/ossf/s2c2f/blob/d0f0a7fbbc6cc6cb6a248cbc9e98c3d8cf3b189a/specification/framework.md?plain=1#L314) | Scan components for known vulnerabilities. | [`known-vulnerable-action`](rule-examples.md#known-vulnerable-action) (actions only) |
+| [SCA-2](https://github.com/ossf/s2c2f/blob/d0f0a7fbbc6cc6cb6a248cbc9e98c3d8cf3b189a/specification/framework.md?plain=1#L315) | Scan components for licenses. | not checked: no rule looks for a license scanner |
 | [SCA-3](https://github.com/ossf/s2c2f/blob/d0f0a7fbbc6cc6cb6a248cbc9e98c3d8cf3b189a/specification/framework.md?plain=1#L316) | Do not depend on end-of-life software. | [`archived-action`](rule-examples.md#archived-action), [`retired-runtime`](rule-examples.md#retired-runtime) (actions and their runtimes) |
+| [UPD-2](https://github.com/ossf/s2c2f/blob/d0f0a7fbbc6cc6cb6a248cbc9e98c3d8cf3b189a/specification/framework.md?plain=1#L322) | Enable automated updates. | [`missing-security-tooling`](rule-examples.md#missing-security-tooling) (only looks for a Dependabot or Renovate file) |
 | [AUD-1](https://github.com/ossf/s2c2f/blob/d0f0a7fbbc6cc6cb6a248cbc9e98c3d8cf3b189a/specification/framework.md?plain=1#L324) | Trace a component back to its repository. | [`impostor-commit`](rule-examples.md#impostor-commit) (actions pinned by SHA) |
 | [AUD-3](https://github.com/ossf/s2c2f/blob/d0f0a7fbbc6cc6cb6a248cbc9e98c3d8cf3b189a/specification/framework.md?plain=1#L326) | Validate the signature or hash of each component. | [`unverified-remote-script`](rule-examples.md#unverified-remote-script), [`unpinned-action`](rule-examples.md#unpinned-action) (actions, images, and downloads that a script runs) |
+| [ENF-1](https://github.com/ossf/s2c2f/blob/d0f0a7fbbc6cc6cb6a248cbc9e98c3d8cf3b189a/specification/framework.md?plain=1#L328) | Pin versions and lock the sources of packages. | [`unpinned-package`](rule-examples.md#unpinned-package) (lock files and files such as `.npmrc` are not read) |
 
 ## CIS Software Supply Chain Security Guide v1.0
 
@@ -121,11 +139,14 @@ Numbers refer to the [guide's PDF](https://github.com/aquasecurity/chain-bench/b
 | 1.2.1 | Keep a `SECURITY.md` in public repositories. | not checked: no rule checks for one |
 | 2.2.5 | Enforce runtime security on build workers. | [`runtime-monitoring`](rule-examples.md#runtime-monitoring) (harden-runner only) |
 | 2.3.5 | Minimize who can trigger a build. | [`dangerous-trigger`](rule-examples.md#dangerous-trigger) (the two privileged triggers) |
+| 2.3.6 | Scan pipelines for misconfigurations. | not checked: no rule looks for a workflow scanner; crosgha is one |
+| 2.3.7 | Scan pipelines for vulnerabilities. | [`known-vulnerable-action`](rule-examples.md#known-vulnerable-action) (referenced actions only) |
 | 2.3.8 | Scan pipeline files for sensitive data. | [`hardcoded-credentials`](rule-examples.md#hardcoded-credentials) (token formats and container passwords) |
 | 2.4.1 | Sign release artifacts. | not checked: no rule checks signing or attestation |
 | 2.4.2 | Lock the external dependencies of the build. | [`unpinned-action`](rule-examples.md#unpinned-action), [`unpinned-package`](rule-examples.md#unpinned-package) (lock files are not read) |
 | 2.4.3 | Validate dependencies before use. | [`unverified-remote-script`](rule-examples.md#unverified-remote-script), [`impostor-commit`](rule-examples.md#impostor-commit) (downloads that a script runs, and actions) |
 | 2.4.5 | Produce an SBOM. | not checked: no rule checks for one |
+| 2.4.6 | Sign the SBOM. | not checked: no rule checks signing or attestation |
 | 3.1.7 | Pin dependencies to a verified version. | [`unpinned-action`](rule-examples.md#unpinned-action), [`unpinned-package`](rule-examples.md#unpinned-package) (package manifests are not read) |
-| 3.1.8 | Use packages that are more than 60 days old. | [`missing-release-cooldown`](rule-examples.md#missing-release-cooldown) (the default minimum is 7 days) |
+| 3.1.8 | Use packages that are more than 60 days old. | [`missing-release-cooldown`](rule-examples.md#missing-release-cooldown) (Dependabot only; the default minimum is 7 days) |
 | 3.2.2 | Scan packages for known vulnerabilities. | [`known-vulnerable-action`](rule-examples.md#known-vulnerable-action), [`missing-security-tooling`](rule-examples.md#missing-security-tooling) (actions, and the presence of a scanner) |

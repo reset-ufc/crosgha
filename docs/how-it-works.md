@@ -9,11 +9,8 @@ Without a path, crosgha scans `.github/workflows`. Each path you pass may be a w
 directory of workflows, a repository root, or its `.github`. Subdirectories below `.github/workflows` are never scanned,
 because GitHub does not load workflows from them.
 
-Action files are described in [Usage](usage.md#actions). An action file is scanned when you name it as a path. The root
-`action.yml` and each local action a scanned workflow calls with `uses: ./path` are scanned too, since the repository
-publishes or runs them, followed through the composite actions they call in turn. A composite action's `runs.steps` get
-the rules that read steps, `uses` lines, or text; JavaScript and Docker actions get the metadata checks only. Rules
-about triggers, jobs, `permissions`, timeouts, or `defaults` never run on an action file.
+The root `action.yml` and the local actions that scanned workflows call are scanned too, with the rules that apply to an
+action ([Usage](usage.md#actions)).
 
 `--follow-actions` also checks the actions that steps call from other repositories, and never fixes them
 ([Usage](usage.md#actions-from-other-repositories)).
@@ -55,13 +52,8 @@ Online rules need a token; see [Online rules](configuration.md#online-rules). `-
 that answer, and the run exits 2, so a CI gate does not pass on checks that never ran.
 The full list is the [rule catalog](rules.md).
 
-Each rule declares the lowest persona that runs it, and each persona includes the ones above it:
-
-| Persona | Adds | Example from this repository |
-|---|---|---|
-| `regular` (default) | High-signal security findings | `script-injection` |
-| `pedantic` | Code smells and hardening policies: pinning, timeouts, permissions, triggers | `unpinned-action`, `missing-timeout` |
-| `auditor` | Heuristics likely to include false positives: complexity, readability | `workflow-level-permissions` |
+Each rule declares the lowest [persona](configuration.md#personas) that runs it: `regular` (the default), `pedantic`, or
+`auditor`.
 
 `--min-severity` hides findings below a threshold ([Severity](configuration.md#severity)).
 
@@ -81,14 +73,10 @@ A fix proposal touches one YAML node. crosgha writes it only when all three of t
    back and must restore the original source; an added key must be the only insertion; a removed key the only deletion.
 
 When one of them fails, that proposal is skipped: the finding stays in the report with the reason it was not applied,
-and the other proposals still run. Two cases reach this often. A value shared through a YAML anchor (`&name`) is never
-rewritten, because that would change every alias (`*name`). And a rewrite that would introduce another finding is
-refused: `unsafe-if-condition` leaves a bot check alone, because the check becomes spoofable once it is evaluated.
-
-All files are prepared before any is written, and each file is written through a temporary file in the same directory.
-A symlinked workflow, or one reached through a symlinked directory below the scanned path, is reported but never
-rewritten. CRLF line breaks and a missing final newline are kept. Every other rule is detection-only, because choosing
-a SHA, a timeout, or a token scope needs project context.
+and the other proposals still run. For example, `unsafe-if-condition` leaves a bot check alone, because the check becomes
+spoofable once it is evaluated. All files are prepared before any is written, and each file is written through a
+temporary file in the same directory. Rules without a fix are detection-only, because choosing a SHA, a timeout, or a
+token scope needs project context.
 
 This is one real run on a workflow whose checkout keeps its token for later steps. The file:
 
