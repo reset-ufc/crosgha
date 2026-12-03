@@ -10,3 +10,20 @@
 - [ ] #201 Lockfile: check the workflow dependency lockfile.
 - [ ] #81 Immutable releases: enable them on GitHub.
 - [ ] #82 Marketplace: list the Action on the GitHub Marketplace.
+- [ ] #209 Comment workflows: report pull request code run on `issue_comment`. Done in `next`.
+- [ ] #210 Security tooling: count only steps that run a scanner. Done in `next`.
+- [ ] #211 Action: accept `strict-collection`. Done in `next`.
+- [ ] #224 CLI: refuse a `--sarif-file` that is a workflow.
+- [ ] #220 Performance: bring the musl binary close to a glibc build.
+- [ ] #225 Release: write down the merge order.
+- [ ] #215 Secrets: report job-level `env`, printed secrets, and the rest of the group.
+- [ ] #214 Inputs: report workflow inputs expanded into scripts.
+- [ ] #212 Containers: report `--privileged`.
+- [ ] #222 Comment and label workflows: check the actor and the ref.
+- [ ] #217 Lock files: report installs that ignore them.
+- [ ] #216 Releases: report a missing signature, attestation, or SBOM.
+- [ ] #218 Deployments: report a missing `environment` and unguarded auto-merge.
+- [ ] #213 Egress: report harden-runner that only audits.
+- [ ] #221 Scanners: look for secret, license, and workflow scanners.
+- [ ] #219 Repository files: report a missing `SECURITY.md` and code owners.
+- [ ] #223 Dockerfiles and lock files: decide the scope, then check pins.
