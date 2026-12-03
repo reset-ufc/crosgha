@@ -67,6 +67,7 @@ request with the fixes ([GitHub Action](action.md)).
 | [Rules by dimension](rules/supply-chain.md) | Each rule explained with an example, its output, and how to fix it: [supply chain](rules/supply-chain.md), [injection](rules/injection.md), [permissions and secrets](rules/permissions-secrets.md), [runners](rules/runner.md), [maintainability](rules/maintainability.md), [correctness](rules/correctness.md), [repository](rules/repository.md) |
 | [Rule examples](rule-examples.md) | Non-compliant and compliant YAML for every rule, generated from the tests |
 | [What GitHub's documentation asks](github-guidance.md) | GitHub's normative statements mapped to the rule that checks each |
+| [Published standards](standards.md) | OWASP, SLSA, OpenSSF, and CIS recommendations mapped to the rule that checks each |
 | [Architecture](ARCHITECTURE.md) | Module interfaces, the rule contract, and fix safety |
 | [Rust style](rust-style.md) | The Rust style guide for contributors |
 

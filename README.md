@@ -76,6 +76,7 @@ The documentation is published at https://reset-ufc.github.io/crosgha/.
 | [docs/rules.md](docs/rules.md) | The rule catalog: tag, severity, persona, scope, equivalents, examples |
 | [docs/rules/](docs/rules/supply-chain.md) | Each rule explained by dimension, with an example, its output, and how to fix it |
 | [docs/github-guidance.md](docs/github-guidance.md) | GitHub's own Actions guidance mapped to the rule that checks each statement |
+| [docs/standards.md](docs/standards.md) | OWASP, SLSA, OpenSSF, and CIS recommendations mapped to the rule that checks each |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Module interfaces, the rule contract, and fix safety |
 | [docs/rust-style.md](docs/rust-style.md) | The Rust style guide for contributors |
 

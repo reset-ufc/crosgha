@@ -68,6 +68,7 @@ nav:
       - Repository: rules/repository.md
       - All fixtures: rule-examples.md
   - What GitHub's documentation asks: github-guidance.md
+  - Published standards: standards.md
   - Contributing:
       - Architecture: ARCHITECTURE.md
       - Rust style: rust-style.md
