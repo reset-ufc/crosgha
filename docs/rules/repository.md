@@ -48,7 +48,7 @@ jobs:
         run: make test
 ```
 
-Run on the fixture repository with `--offline`:
+Run on the fixture repository with `--offline --persona auditor`:
 
 ```text
 note[missing-security-tooling]: repository has no automated dependency updates (Dependabot or Renovate)
@@ -113,9 +113,9 @@ the repository. `can_approve_pull_request_reviews` lets `GITHUB_TOKEN` approve p
 an approval that a person was meant to give.
 
 The rule queries the GitHub API, so `--offline` skips it silently, and so does a scan with no token. It needs a token
-with the Administration (read) repository permission or a classic token's `repo` scope, which `GITHUB_TOKEN` cannot be
-granted, so under Actions it is skipped with a warning; a local input also needs `--repository owner/name`, and a
-remote input checks its own repository ([configuration](../configuration.md#online-rules)).
+with the Administration (read) permission or a classic `repo` scope, which `GITHUB_TOKEN` cannot get, so under Actions
+it is skipped with a warning. A local input also needs `--repository owner/name`; a remote input checks its own
+repository ([configuration](../configuration.md#online-rules)).
 
 **Example.** The [fixture](https://github.com/reset-ufc/crosgha/tree/master/tests/fixtures/repos/repo-org-settings) is a
 repository whose workflow declares no token scopes. The rule does not read the workflow; it reads the API response

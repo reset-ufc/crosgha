@@ -4,8 +4,8 @@ These rules check that a file is what GitHub will accept and run: valid keys and
 write to the environment files as the runner expects, URLs with an encrypted scheme, and `gh` commands with the
 environment they need. None of them looks for an attacker; they catch files that fail or misbehave on their own.
 
-The output below shows only the findings of the rule being explained. The command ran with `--persona auditor`, so
-the same run also reports naming, runtime-monitoring, trigger, and permission findings, which the summary line counts.
+The output below shows only the findings of the rule being explained. The command ran with `--persona auditor`, so the
+same run also reports naming, runtime-monitoring, trigger, and permission findings, which the summary line counts.
 
 ## `schema-validity`
 
@@ -366,19 +366,19 @@ Steps that run `gh` must set its token, and a repository for commands that read 
 part of its environment, one finding per missing part at the first command that lacks it. The token check covers the
 commands that run only with one (`api`, `issue`, `pr`, `release`, `repo`, `run`, `search`, `workflow`, and the other
 authenticated groups) and skips `auth`, `config`, `version`, `alias`, the extension commands, `release download`,
-`attestation trusted-root`, and `attestation verify` with `--bundle`; a `gh auth login` earlier in the job satisfies
-it. A step that sets `GH_ENTERPRISE_TOKEN` without `GH_HOST` is reported instead as missing the host. The repository
-check covers the commands that read one and is satisfied by an earlier checkout, `git clone`, `gh repo clone`,
-`GH_REPO`, or `--repo`; it is skipped for `gh api` without a `{owner}`, `{repo}`, or `{branch}` placeholder, for
-`gh repo` subcommands that act on the current repository, for organization or user secrets, variables, and rulesets,
-and for an operand that may be a URL or an expression. The environment it reads is the workflow's, the job's, the
-container's, and the step's `env`, plus variables the script exports and `GITHUB_ENV` writes of earlier steps; a step
-`env` given an expression sets an unknown set of variables, which satisfies both checks.
+`attestation trusted-root`, and `attestation verify` with `--bundle`; a `gh auth login` earlier in the job satisfies it.
+A step that sets `GH_ENTERPRISE_TOKEN` without `GH_HOST` is reported instead as missing the host. The repository check
+covers the commands that read one. An earlier checkout, `git clone`, `gh repo clone`, `GH_REPO`, or `--repo` satisfies
+it. It is skipped for `gh api` without a `{owner}`, `{repo}`, or `{branch}` placeholder, for `gh repo` subcommands that
+act on the current repository, for organization or user secrets, variables, and rulesets, and for an operand that may be
+a URL or an expression. The environment it reads is the workflow's, the job's, the container's, and the step's `env`,
+plus variables the script exports and `GITHUB_ENV` writes of earlier steps; a step `env` given an expression sets an
+unknown set of variables, which satisfies both checks.
 
-**Why it matters.** `gh` exits with an authentication error or falls back to a repository it infers from the git
-remote, so a step that looks correct fails at run time or acts on the wrong repository. ghlint splits the same
-checks into `MissingGhToken`, `MissingGhHost`, and `MissingGhRepo`; the variables and their precedence are in
-`gh help environment`.
+**Why it matters.** Without those variables, `gh` exits with an authentication error or falls back to the repository it
+infers from the git remote, so a step that looks correct fails at run time or acts on the wrong repository. ghlint
+splits the same checks into `MissingGhToken`, `MissingGhHost`, and `MissingGhRepo`; `gh help environment` documents the
+variables and their precedence.
 
 **Example.**
 

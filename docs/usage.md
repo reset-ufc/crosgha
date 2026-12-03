@@ -17,14 +17,14 @@ file](https://docs.github.com/en/actions/reference/workflows-and-actions/metadat
 
 - A file named as a `PATH` is always scanned, and so is an action file directly inside a directory `PATH`. In a directory,
   `action.yaml` is skipped when `action.yml` is next to it, because the runner then never reads it.
-- Scanning a repository root, its `.github`, or its `.github/workflows` (also the default `PATH`) adds the actions the
-  repository runs or publishes: the root `action.yml` (or `action.yaml`), and each local action a scanned workflow
-  calls with `uses: ./path`, followed through the composite actions it calls in turn. Paths resolve from the repository
-  root, the caller's checkout. Each action is scanned once, a cycle included; a `uses: ./path` without a metadata file
-  (a missing directory, or a Docker action with only a `Dockerfile`) is skipped, and so, with a warning, is one that
-  resolves outside the repository through `..` or a symbolic link. crosgha does not walk the other directories as
-  zizmor does, so an action that no workflow calls, such as one published from a subdirectory, is scanned only when
-  given as a `PATH`. A repository with a root action and no workflows is not an empty input.
+- Scanning a repository root, `.github`, or `.github/workflows` (or the default `PATH`) adds the actions the repository
+  runs or publishes: the root `action.yml` (or `action.yaml`) and each local action a scanned workflow calls with
+  `uses: ./path`, followed through the composite actions they call in turn. Paths resolve from the repository root, the
+  caller's checkout. Each action is scanned once, a cycle included. A `uses: ./path` with no metadata file (a missing
+  directory, or a Docker action with only a `Dockerfile`) is skipped silently. One that resolves outside the repository
+  through `..` or a symbolic link is skipped with a warning. crosgha does not walk the other directories as zizmor does,
+  so an action that no workflow calls, such as one published from a subdirectory, is scanned only when given as a
+  `PATH`. A repository with a root action and no workflows is not an empty input.
 - A composite action's `runs.steps` get every rule that reads steps, `uses` lines, or text anywhere in the file;
   JavaScript and Docker actions have no steps, so only those file-wide checks and the metadata checks apply. Rules that
   read triggers, jobs, `permissions`, timeouts, concurrency, or `defaults` never run on an action. The **Actions**
@@ -32,8 +32,8 @@ file](https://docs.github.com/en/actions/reference/workflows-and-actions/metadat
 - In a composite action, `script-injection` also reports `${{ inputs.<name> }}` expanded into a `run` script or
   `actions/github-script`'s `script`, since the caller sets every input, possibly from event data. Pass the input
   through `env` instead.
-- An action without a `runs` mapping or a string `runs.using` cannot be parsed, like a workflow without `on` or `jobs`:
-  it is reported on stderr, the other files are still checked, the run exits 2, and `--fix` writes nothing. Other
+- An action without a `runs` mapping or string `runs.using` fails to parse, like a workflow without `on` or `jobs`: it
+  is reported on stderr, other files are still checked, the run exits 2, and `--fix` writes nothing. Other
   schema problems, such as a composite `run` step without `shell`, are `schema-validity` findings.
 - Action files use the same ignore comments, `crosgha.yml` or `zizmor.yml` of the input (an action found through a
   repository uses that repository's), and verified fixes. `persist-credentials` is never fixed in an action, because
@@ -50,9 +50,9 @@ that can read them. `--offline` and `--fix` reject them before any request.
 
 - The ref is resolved to a commit first, and every file is read at that SHA, which the report names
   (`owner/repo@<sha>:.github/workflows/ci.yml`).
-- The workflows directly in `.github/workflows`, the root action and the local actions they call ([Actions](#actions)),
-  the repository rules (`missing-release-cooldown`, `missing-security-tooling`), and `repo-org-settings` report what a
-  local clone of that commit reports, and repository-wide findings are placed on the same first workflow.
+- Workflows directly in `.github/workflows`, the root action, local actions they call ([Actions](#actions)), and the
+  repository rules (`missing-release-cooldown`, `missing-security-tooling`, `repo-org-settings`) report what a local
+  clone of that commit reports; repository-wide findings go on the first workflow.
 - Config uses the repository's own `crosgha.yml` or `zizmor.yml`, at its root or in `.github`, in the order of
   [Config file](configuration.md#config-file). `--config` (or its variables) and `--no-config` work as for local
   inputs. In a run with several inputs, each local and remote input uses its own repository's config.
@@ -78,8 +78,8 @@ Request cost per remote repository, before online rules (`--no-online-audits` sk
 | 0 to 2 | `.github/dependabot.yml` and `.yaml`, when they exist and `missing-release-cooldown` runs (`pedantic`) |
 | 0 or 1 | the Actions settings for `repo-org-settings` (`pedantic`, online rules enabled) |
 
-A repository with 5 workflows, a root action, two local actions, a `zizmor.yml`, and a Dependabot config costs
-1 + 1 + 5 + 1 + 3 + 1 = 12 requests at `--persona pedantic`, before `repo-org-settings` and the online rules.
+A repository with 5 workflows, a root action, two local actions, a `zizmor.yml`, and a Dependabot config costs 12
+requests at `--persona pedantic`: 1 + 1 + 5 + 1 + 3 + 1. That count excludes `repo-org-settings` and the online rules.
 
 ### Actions from other repositories
 
@@ -131,11 +131,11 @@ Request cost, cached for the whole run, failures included:
 | 1 per distinct action and commit | `action.yml` |
 | 0 or 1 per distinct action and commit | `action.yaml`, only when `action.yml` is missing |
 
-Against the test API, `tests/fixtures/follow/caller/.github/workflows/ci.yml` costs 20 requests: 9 ref lookups (6
-resolve, 3 name nothing) and 11 file reads (9 for the 8 actions read, one of which has only `action.yaml`, and 2 for a
-SHA the repository does not have). `GITHUB_TOKEN` gets "1,000 requests per hour per
-repository" ([rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)),
-shared with the online rules and the rest of the job.
+The test API charges 20 requests for `tests/fixtures/follow/caller/.github/workflows/ci.yml`: 9 ref lookups (6
+resolve, 3 name nothing) and 11 file reads. Of the reads, 9 are for the 8 actions read (one has only `action.yaml`),
+and 2 are for a SHA the repository lacks. `GITHUB_TOKEN` gets "1,000 requests per hour per repository"
+([rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)), shared with the online
+rules and the rest of the job.
 
 ## Pre-push hook
 
@@ -185,10 +185,10 @@ push from every repository.
   Action with the target as `inputs`, failing on findings as octoscan does. `-d`, `--debug`, `--verbose`,
   `--oneline`, `--filter-run`, `--debug-rules`, and `--filter-triggers` are dropped; `octoscan dl`, `--format`, and
   any other flag keep the step, with a note. octoscan reads no config file on its own, so none is migrated.
-- Shell steps that only install the tool are removed only when a crosgha step replaced the tool in the same job and no
-  step of that job still runs it; otherwise they stay with a note. Steps that only run it become crosgha Action steps,
-  with CLI flags translated to inputs. Steps that install or run the tool next to other commands, with shell syntax in
-  their arguments (`;`, redirects, pipes, `$(...)`, `$VAR`), or with a flag the Action has no input for (such as
+- Shell steps that only install the tool are removed only when a crosgha step replaced it in the same job and no step
+  there still runs it; otherwise they stay with a note. Steps that only run it become crosgha Action steps, with CLI
+  flags translated to inputs. Steps that install or run the tool beside other commands, that have shell syntax in their
+  arguments (`;`, redirects, pipes, `$(...)`, `$VAR`), or that use a flag the Action has no input for (such as
   `--format json`), stay in place and are listed for a manual change.
 - Config migration turns `zizmor.yml` into `crosgha.yml` next to it, with rule keys renamed where the match is one to
   one and keys without a crosgha rule dropped. A key whose new name is already set keeps its zizmor name, with a note.

@@ -16,20 +16,20 @@ Tools installed in run steps must name an exact version.
 exact version. `pip`, `pip3`, `pipx`, and `uv pip install` need `==`; `uv tool install` needs `==` or a `name@version`
 other than `@latest`; `npm`, `pnpm`, and `yarn global add` need `major.minor.patch` after `@`, so `@1`, `@1.x`,
 `@^1.2.0`, `@*`, `@next`, and `@latest` all fail; `go install` needs `vX.Y.Z` or at least seven hexadecimal digits;
-conda, mamba, and micromamba need `=` and a `<` or `>` range fails; `cargo install` and `gem install` need their
-version option or `name@version` / `name:version`. Commands that download and run a tool in one step are checked
-with the rule of their package manager: `go run module@version` like `go install` (without `@version` it builds
-from the module that `go.sum` pins and is not reported), `npx` and `pnpm dlx`/`pnpx` like npm, `uvx` and
-`uv tool run` like `uv tool install`, and `pipx run` through `--spec`. A bare `npx eslint` may run the project's own
-locked binary, so `npx` is reported only with an explicit moving version such as `@latest` or `@9`; only the package
-operand counts, never the arguments passed to the tool. Local paths, URLs, archives, shell variables, and `${{ }}`
-operands are skipped, and `npm install` or `npm ci` with no package name lists nothing to check. At most one finding is reported per step
+conda, mamba, and micromamba need `=` and a `<` or `>` range fails; `cargo install` and `gem install` need their version
+option or `name@version` / `name:version`. Download-and-run commands follow their package manager:
+`go run module@version` like `go install`; `npx`, `pnpm dlx`, and `pnpx` like npm; `uvx` and `uv tool run` like
+`uv tool install`; and `pipx run` through `--spec`. `go run` without `@version` is not reported, because it builds from
+the module that `go.sum` pins. A bare `npx eslint` may run the project's own locked binary, so `npx` is reported only
+with an explicit moving version such as `@latest` or `@9`; only the package operand counts, never the arguments passed
+to the tool. Local paths, URLs, archives, shell variables, and `${{ }}` operands are skipped, and `npm install` or
+`npm ci` with no package name lists nothing to check. At most one finding is reported per step
 ([`src/rules/supply_chain.rs`](https://github.com/reset-ufc/crosgha/blob/master/src/rules/supply_chain.rs)).
 
 **Why it matters.** An install without a version takes whatever the registry serves at run time, so a compromised
-release runs in the job without a change to the workflow. Khatami et al. (SCAM 2024) list it as KZ-20 "Specify
-package versions", and zizmor's [`adhoc-packages` and `unpinned-tools`](https://docs.zizmor.sh/audits/) audits cover
-the same practice.
+release runs in the job without a change to the workflow. Khatami et al.
+([SCAM 2024](https://azaidman.github.io/publications/khatamiSCAM2024b.pdf)) list it as KZ-20 "Specify package versions",
+and zizmor's [`adhoc-packages` and `unpinned-tools`](https://docs.zizmor.sh/audits/) audits cover the same practice.
 
 **Example.**
 
@@ -271,8 +271,8 @@ left to [`impostor-commit`](#impostor-commit)
 
 **Why it matters.** GitHub asks you to "Pin references to actions to a commit SHA in your workflow files", and warns
 that "a tag can be moved or deleted if a bad actor gains access to the repository storing the action"
-([secure-use.md:145](https://github.com/github/docs/blob/44f009da482ef1470b37ffea456821014d892a1f/content/actions/reference/security/secure-use.md#L145),
-[secure-use.md:151](https://github.com/github/docs/blob/44f009da482ef1470b37ffea456821014d892a1f/content/actions/reference/security/secure-use.md#L151)),
+([secure-use.md:145](https://github.com/github/docs/blob/3307f9dad9f9392d39c84fdb612f0c4046bbcc41/content/actions/reference/security/secure-use.md#L145),
+[secure-use.md:151](https://github.com/github/docs/blob/3307f9dad9f9392d39c84fdb612f0c4046bbcc41/content/actions/reference/security/secure-use.md#L151)),
 which [the GitHub guidance page](../github-guidance.md#secrets-pinning-and-the-actions-you-trust) maps to this rule.
 
 **Example.**
@@ -463,7 +463,7 @@ as `@v4` is first resolved to the full release tag on the same commit, because t
 [GitHub Advisory Database](https://docs.github.com/en/rest/security-advisories/global-advisories) for the `actions`
 ecosystem, which records published vulnerabilities in the actions you call. GitHub also notes that Dependabot "will
 not create alerts for actions pinned to SHA values"
-([secure-use.md:336](https://github.com/github/docs/blob/44f009da482ef1470b37ffea456821014d892a1f/content/actions/reference/security/secure-use.md#L336)),
+([secure-use.md:336](https://github.com/github/docs/blob/3307f9dad9f9392d39c84fdb612f0c4046bbcc41/content/actions/reference/security/secure-use.md#L336)),
 so a pinned workflow gets no alert without a check like this one.
 
 **Example.**
@@ -641,7 +641,7 @@ it produces no finding.
 
 **Why it matters.** GitHub asks that, "When selecting a SHA, you should verify it is from the action's repository and
 not a repository fork"
-([actions-pin-commit-sha.md:1](https://github.com/github/docs/blob/44f009da482ef1470b37ffea456821014d892a1f/data/reusables/actions/actions-pin-commit-sha.md#L1)),
+([actions-pin-commit-sha.md:1](https://github.com/github/docs/blob/3307f9dad9f9392d39c84fdb612f0c4046bbcc41/data/reusables/actions/actions-pin-commit-sha.md#L1)),
 because a fork's commit runs the fork's code under the trusted repository's name. zizmor's `impostor-commit` audit
 covers the same check.
 
@@ -758,8 +758,8 @@ Dependabot updates should wait for a minimum release age.
 
 **Why it matters.** `cooldown` lets updates be "delayed for a configurable number of days", and a new version "is
 not considered for a version update until 3 days after its release"
-([dependabot-options-reference.md:185](https://github.com/github/docs/blob/44f009da482ef1470b37ffea456821014d892a1f/content/code-security/reference/supply-chain-security/dependabot-options-reference.md#L185),
-[dependabot-options-reference.md:194](https://github.com/github/docs/blob/44f009da482ef1470b37ffea456821014d892a1f/content/code-security/reference/supply-chain-security/dependabot-options-reference.md#L194)),
+([dependabot-options-reference.md:185](https://github.com/github/docs/blob/3307f9dad9f9392d39c84fdb612f0c4046bbcc41/content/code-security/reference/supply-chain-security/dependabot-options-reference.md#L185),
+[dependabot-options-reference.md:194](https://github.com/github/docs/blob/3307f9dad9f9392d39c84fdb612f0c4046bbcc41/content/code-security/reference/supply-chain-security/dependabot-options-reference.md#L194)),
 so the window is the time a malicious release has to be found before the update reaches the repository. zizmor's
 `dependabot-cooldown` audit checks the same setting.
 

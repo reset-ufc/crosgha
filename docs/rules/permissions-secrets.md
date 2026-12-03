@@ -390,13 +390,13 @@ Passwords and access tokens must not be written in workflows.
 |---|---|---|---|---|
 | error | regular | workflow | none | zizmor: `hardcoded-container-credentials`; actionlint: `credentials` |
 
-**What it reports.** Two things. A `credentials.password` of a job's `container` or of one of its `services` is
-reported when it holds no `${{` expression. It also reports any string in the file that holds a literal token:
-`ghp_`, `gho_`, `ghu_`, `ghs_`, or `ghr_` followed by at least 36 alphanumerics, `github_pat_` followed by at least 22
-alphanumerics or underscores, `AKIA` followed by 16 uppercase letters or digits, or both `-----BEGIN` and
-`PRIVATE KEY-----`. A prefix counts only at the start of the value or after a character that is not an ASCII letter
-or digit, so a longer identifier that only ends like a token is not reported. Container `username` values are not checked, and a password written in another form, without one of those
-prefixes, is not reported.
+**What it reports.** Two things. A `credentials.password` of a job's `container` or of one of its `services` is reported
+when it holds no `${{` expression. It also reports any string in the file that holds a literal token: `ghp_`, `gho_`,
+`ghu_`, `ghs_`, or `ghr_` followed by at least 36 alphanumerics, `github_pat_` followed by at least 22 alphanumerics or
+underscores, `AKIA` followed by 16 uppercase letters or digits, or both `-----BEGIN` and `PRIVATE KEY-----`. A prefix
+counts only at the start of the value or after a character that is not an ASCII letter or digit, so a longer identifier
+that only ends like a token is not reported. The `username` of a container is read only by the literal-token check, and
+a password written in another form, without one of those prefixes, is not reported.
 
 **Why it matters.** Those are the token formats GitHub and AWS
 [publish](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/about-authentication-to-github#githubs-token-formats)
@@ -486,10 +486,10 @@ with it, `true` is explicit, or the checkout predates v2.
 
 **What it reports.** An `actions/checkout` step, matched without case, whose `with` omits `persist-credentials` (the
 input defaults to `true`) or sets it to a true value, written as `true` or as the string `TRUE` in any case. A `false`
-value is not reported, and neither is a value that is an expression. The finding also names the reason a fix is not
-offered, when one applies: `persist-credentials: true` written out, a later step of the same job pushes with the token
-(`git push`, or `stefanzweifel/git-auto-commit-action`), the ref predates v2, which has no such input, or the step sits
-in an action file, whose later steps belong to the caller. A push from another job is not considered.
+value is not reported, and neither is a value that is an expression. The finding also names why no fix is offered, when
+one applies. The reasons are: `persist-credentials: true` written out; a later step of the same job pushes with the
+token (`git push`, or `stefanzweifel/git-auto-commit-action`); the ref predates v2, which has no such input; or the step
+sits in an action file, whose later steps belong to the caller. A push from another job is not considered.
 
 **Why it matters.** `actions/checkout`
 [documents](https://github.com/actions/checkout/blob/main/README.md#usage) the true default and the `false` opt-out, and

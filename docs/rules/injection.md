@@ -90,14 +90,14 @@ GITHUB_ENV and GITHUB_PATH must not be written from untrusted data or in privile
 |---|---|---|---|---|
 | error | regular | workflow | none | zizmor: `github-env` |
 
-**What it reports.** A `run` script that writes `GITHUB_ENV` or `GITHUB_PATH` in either of two situations: the
-workflow runs on `pull_request_target` or `workflow_run`, where any write reaches later steps of a privileged job;
-or the written text expands an untrusted context, or reads an environment variable whose value comes from one, with
-the step `env` overriding the job's and the job's overriding the workflow's. A write is a `>`, `>|`, or `>>`
-redirect into the file, `tee`, PowerShell's `Out-File`, `Add-Content`, or `Set-Content` naming it, or Python opening
-`os.environ["GITHUB_ENV"]` to append or write; the heredoc, `{ }`, `( )`, loop body, or Python block the write reads
-counts as part of it. Names compare in lower case, and `${{ github.env }}` and `${{ github.path }}` are read as the
-same files. Reading the path writes nothing, and `GITHUB_OUTPUT` is not covered.
+**What it reports.** A `run` script is reported when it writes `GITHUB_ENV` or `GITHUB_PATH` in one of two cases. First,
+the workflow runs on `pull_request_target` or `workflow_run`, so any write reaches later steps of a privileged job.
+Second, the written text expands an untrusted context, or reads an environment variable whose value comes from one. Step
+`env` overrides job `env`, which overrides workflow `env`. A write is a `>`, `>|`, or `>>` redirect into the file,
+`tee`, PowerShell's `Out-File`, `Add-Content`, or `Set-Content` naming it, or Python opening `os.environ["GITHUB_ENV"]`
+to append or write; the heredoc, `{ }`, `( )`, loop body, or Python block the write reads counts as part of it. Names
+compare in lower case, and `${{ github.env }}` and `${{ github.path }}` are read as the same files. Reading the path
+writes nothing, and `GITHUB_OUTPUT` is not covered.
 
 **Why it matters.** An environment file write sets a variable or a `PATH` entry for every later step, so a
 pull request title that reaches it changes what the privileged job runs. GitHub describes the write in its
@@ -388,11 +388,11 @@ Conditions must not be constant, always true, or based on spoofable bot names.
 |---|---|---|---|---|
 | warning | regular | workflow | [`--fix`](../fixes.md) | zizmor: `bot-conditions`, `unsound-condition`; actionlint: `if-cond`; ghlint: `DoubleCurlyIf` |
 
-**What it reports.** A job or step `if` in one of three shapes: a boolean scalar, such as `if: true`, which is
-constant; a string that holds `${{ }}` next to other text, which GitHub substitutes into one non-empty string and so
-reads as true; or a condition that trusts a bot name (`github.actor` or `github.triggering_actor` compared
-with `==`, or passed to `contains`, `startsWith`, or `endsWith`, against a value holding `[bot]`). A negated check or
-`!=` is not reported, because a spoofed actor only makes it skip the step.
+**What it reports.** A job or step `if` is reported in three shapes. A boolean scalar such as `if: true` is constant. A
+string that holds `${{ }}` next to other text becomes one non-empty string, so it reads as true. A condition that trusts
+a bot name is reported too: `github.actor` or `github.triggering_actor` compared with `==`, or passed to `contains`,
+`startsWith`, or `endsWith`, against a value holding `[bot]`. A negated check or `!=` is not reported, because a spoofed
+actor only makes it skip the step.
 
 **Why it matters.** GitHub evaluates `if` as an expression with or without `${{ }}`, but when the delimiters wrap only
 part of the value, the text around them turns the whole value into a non-empty string
@@ -467,9 +467,10 @@ with spaces removed, does not start with `${{runner.temp}}` or `/tmp`. The compa
 `${{ runner.temp }}/x` counts, and a step without `path` extracts into the workspace. Downloads of the current run's
 artifacts are not reported.
 
-**Why it matters.** CodeQL's `actions/artifact-poisoning` query names the attack: the artifact carries files the pull
-request's workflow chose, and extracting it into the workspace lets them overwrite what the privileged job is about
-to run or read.
+**Why it matters.** CodeQL's
+[`actions/artifact-poisoning` query](https://codeql.github.com/codeql-query-help/actions/actions-artifact-poisoning-critical/)
+names the attack: the artifact carries files the pull request's workflow chose, and extracting it into the workspace
+lets them overwrite what the privileged job is about to run or read.
 
 **Example.**
 
@@ -540,14 +541,13 @@ Caches must not be writable from low-trust triggers or restored into release bui
 
 **What it reports.** Four situations. On a trigger outside the trusted set (`push`, `workflow_dispatch`,
 `repository_dispatch`, `delete`, `registry_package`, `page_build`, `schedule`, `pull_request`, `workflow_call`), a
-`cache-mode: write` or `write-only` on the workflow or on a job. When an outsider can start the run, a job that calls
-a reusable workflow without `cache-mode` while the workflow sets none, because the called workflow may ask for
-writes. On
-`pull_request_target` or `workflow_run`, a cache saved after the step that checked out the pull request's head: the
-save lands in the base branch's cache scope, and the setup actions save in a post step at the end of the job, with
-`setup-node` from v5 caching by default unless `package-manager-cache: false` is set. In a release build (the
-`release` trigger, or `push` with `tags`), any step that uses a cache at all. `actions/cache/save` counts only when
-it runs after the checkout, and `actions/cache/restore` never saves.
+`cache-mode: write` or `write-only` on the workflow or on a job. When an outsider can start the run, a job that calls a
+reusable workflow without `cache-mode` while the workflow sets none, because the called workflow may ask for writes. On
+`pull_request_target` or `workflow_run`, a cache saved after the step that checked out the pull request's head: the save
+lands in the base branch's cache scope, and the setup actions save in a post step at the end of the job, with
+`setup-node` from v5 caching when `package.json` has a `packageManager` field, unless `package-manager-cache: false` is
+set. In a release build (the `release` trigger, or `push` with `tags`), any step that uses a cache at all.
+`actions/cache/save` counts only when it runs after the checkout, and `actions/cache/restore` never saves.
 
 **Why it matters.** A cache the attacker's run writes is restored by later trusted runs, so build output, dependency
 archives, or `PATH` entries come from code the attacker chose. GitHub documents the

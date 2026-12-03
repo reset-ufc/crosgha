@@ -32,7 +32,7 @@ Module interfaces, the rule contract, and fix safety are in [docs/ARCHITECTURE.m
 - `workflow` imports no other module of the crate.
 - Only `engine` calls `fix`.
 - Only `github` opens network connections, and only `hook` runs a process.
-- Workflow and action files are written only through `filesystem::replace`.
+- Fixes and migrations write workflow and action files only through `filesystem::replace`.
 - No other detector is embedded, vendored, or run (`AGENTS.md`, rule 1).
 - Known import cycle: `config`, `engine`, `filesystem`, `fix`, `policy`, `report`, `rules`, and `tree` all reach each other.
   `tree` imports `report` only to print a warning.

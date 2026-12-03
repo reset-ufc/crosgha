@@ -1,8 +1,5 @@
 # Getting started
 
-This walkthrough takes a sample CI workflow, runs each persona on it, applies validated fixes, fixes the rest by hand,
-and sets up CI and pre-push checks.
-
 ## 1. Install
 
 On Linux x86_64, the install script puts the latest release in `~/.local/bin` after checking it against the release's
@@ -11,9 +8,6 @@ On Linux x86_64, the install script puts the latest release in `~/.local/bin` af
 ```sh
 curl -fsSL https://raw.githubusercontent.com/reset-ufc/crosgha/master/install.sh | sh
 ```
-
-`CROSGHA_VERSION=X.Y.Z` pins a release and `CROSGHA_INSTALL_DIR` changes the target directory. Release archives and
-building from source are on the same page.
 
 ## 2. Take a workflow
 
@@ -291,10 +285,10 @@ each one leaves unfixed: [Fixes](fixes.md).
 
 ## 7. Fix the rest by hand
 
-The remaining ten findings need your judgment. This version pins every action to a full commit SHA with its version
-in a comment, declares `permissions` and `timeout-minutes`, filters the trigger, adds a `concurrency` group, replaces
-the separate cache step with `setup-python`'s `cache` input, and passes the pull request title through `env` so the
-shell never parses it:
+The remaining ten findings need your judgment. This version pins every action to a full commit SHA with a version
+comment, declares `permissions` and `timeout-minutes`, filters the trigger, and adds a `concurrency` group. It swaps the
+cache step for `setup-python`'s `cache` input and passes the pull request title through `env`, so the shell never
+parses it:
 
 ```yaml
 name: CI
@@ -341,14 +335,13 @@ $ crosgha --offline --persona pedantic .github/workflows/ci.yml
 ```
 
 Exit status 0. The same file at the `auditor` persona reports 8 more notes: a single runner and toolchain, the unnamed
-job and `run` steps, the missing `shell`, and the missing runtime monitor. The `auditor` persona is where the
-heuristics that may be false positives live, so read them before acting.
+job and `run` steps, the missing `shell`, and the missing runtime monitor. What each persona adds is in
+[Personas](configuration.md#personas).
 
 ## 8. Run it in CI
 
 The [crosgha Action](action.md) runs the same binary on every pull request and uploads SARIF to code scanning, so the
-findings also appear in the Security tab. There is no moving `v1` tag: pin the Action by full commit SHA with a
-version comment.
+findings also appear in the Security tab.
 
 ```yaml
 name: crosgha
@@ -379,10 +372,7 @@ jobs:
 ```
 
 Replace `<sha>` and `vX.Y.Z` with the commit and tag of the release you pin. With a full SHA in each `uses:`
-line, this workflow is reported clean at `--persona pedantic`. The Action downloads the release that matches its own
-revision, verifies it against the release's `sha256.sum`, runs crosgha once, uploads SARIF, and only then fails
-according to `fail-on`; it accepts zizmor-action's inputs, so a zizmor step needs only its `uses:` line changed. The
-full input list, the `fix: pull-request` mode, and auto-merge are in [GitHub Action](action.md).
+line, this workflow is reported clean at `--persona pedantic`. Run steps and inputs are in [GitHub Action](action.md).
 
 ## 9. Catch it before the push
 
@@ -394,10 +384,7 @@ $ crosgha hook install -- --offline --persona pedantic
 Installed /tmp/opencode/acme-site/.git/hooks/pre-push.
 ```
 
-Everything after `--` is validated and passed to every scan, and re-running `install` replaces those arguments. On a
-finding the hook blocks the push and tells you to run `crosgha --fix`; it never edits files itself. `crosgha hook
-uninstall` removes it, and both commands refuse to touch a `pre-push` hook that crosgha did not write. More in
-[Usage](usage.md#pre-push-hook).
+Its arguments, blocking behavior, and removal are in [Usage](usage.md#pre-push-hook).
 
 ## Where next
 

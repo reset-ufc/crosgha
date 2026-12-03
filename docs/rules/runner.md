@@ -13,9 +13,9 @@ Jobs should start with a runtime monitor such as harden-runner.
 
 **What it reports.** Every job that has steps, unless its first step is `step-security/harden-runner`, matched without
 case. A monitor placed anywhere but first does not count, and neither does a local action named like one. Four kinds of
-job are skipped: a job whose labels include `ubuntu-slim`; a job with a `container` that is not self-hosted, because
-harden-runner needs `sudo` on the VM; a job that calls a reusable workflow, which has no steps of its own; and a job
-whose steps all sit inside a `parallel` block.
+job are skipped: jobs whose labels include `ubuntu-slim`; jobs with a `container` on a GitHub-hosted runner (harden-runner needs
+`sudo` on the VM); reusable-workflow callers, which have no steps of their own; and jobs whose steps all sit inside a
+`parallel` block.
 
 **Why it matters.** StepSecurity's `harden-runner-integration` check requires a runtime monitor as each job's first step
 ([`src/rules/runner.rs`](https://github.com/reset-ufc/crosgha/blob/master/src/rules/runner.rs)). The jobs it skips are
@@ -86,9 +86,10 @@ All fixtures for this rule: [examples](../rule-examples.md#runtime-monitoring).
 `${{ matrix.config.os }}`, expands to the values under `strategy.matrix` and `strategy.matrix.include[*]`, so a matrix
 that holds `macos-latest` is reported too. Any other expression is left alone, since its value is unknown.
 
-**Why it matters.** Khatami et al. (SCAM 2024, rule KZ-15 "Use fixed version for runs-on argument") recommend a fixed
-runner image ([`src/rules/runner.rs`](https://github.com/reset-ufc/crosgha/blob/master/src/rules/runner.rs)). A
-`-latest` label follows GitHub's image rolls, so the toolchain under the job changes without a commit.
+**Why it matters.** Khatami et al. ([SCAM 2024](https://azaidman.github.io/publications/khatamiSCAM2024b.pdf), rule
+KZ-15 "Use fixed version for runs-on argument") recommend a fixed runner image
+([`src/rules/runner.rs`](https://github.com/reset-ufc/crosgha/blob/master/src/rules/runner.rs)). A `-latest` label
+follows GitHub's image rolls, so the toolchain under the job changes without a commit.
 
 **Example.**
 
@@ -152,9 +153,9 @@ case) or matches a configured custom label. Labels come from the string, list, a
 `${{ matrix.<key> }}` label expands to its matrix values.
 
 **Why it matters.** GitHub
-[says](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners) self-hosted
-runners should not serve public pull requests. A job from a pull request runs code the contributor wrote, on a machine
-that keeps its credentials and state between jobs.
+[says](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners) that
+"self-hosted runners should almost never be used for public repositories." A job from a pull request runs code the
+contributor wrote, on a machine that keeps its credentials and state between jobs.
 
 **Example.**
 

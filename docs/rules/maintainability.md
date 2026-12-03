@@ -5,6 +5,9 @@ everything, settings that change nothing, jobs that grew too large to review, an
 retired. Most of them only make a workflow cost more or read worse; the three deprecation rules report what GitHub
 no longer honors.
 
+The output below shows only the findings of the rule being explained. The command ran with `--persona auditor`, so the
+same run also reports other findings, which the summary line counts.
+
 ## `missing-timeout`
 
 Jobs should set `timeout-minutes`.
@@ -166,12 +169,11 @@ release asset, or test report no longer goes unnoticed. Run it on the example an
 +          if-no-files-found: error
 ```
 
-The finding stays unfixed when the ref names a release before the input (`@v2.1.1`, or a SHA whose comment says
-so), when `with:` is empty, when adding the input would re-quote a flow mapping, whether the step itself (`{ uses: ... }`) or its `with`
-(`{ path: coverage/ }`), and for
-`peter-evans/create-pull-request`, which has no input that fails instead. `continue-on-error: true` is never fixed:
-only the author knows whether the step may fail. To ignore a finding, see
-[ignoring findings](../configuration.md#ignoring-findings).
+The finding stays unfixed when the ref names a release older than the one that added the input (`@v2.1.1`, or a SHA
+whose comment says so), when `with:` is empty, or when adding the input would re-quote a flow mapping: the step itself
+(`{ uses: ... }`) or its `with` (`{ path: coverage/ }`). `peter-evans/create-pull-request` is never fixed, because it
+has no input that fails instead. `continue-on-error: true` is never fixed: only the author knows whether the step may
+fail. To ignore a finding, see [ignoring findings](../configuration.md#ignoring-findings).
 
 All fixtures for this rule: [examples](../rule-examples.md#error-suppression).
 
@@ -188,7 +190,7 @@ CI workflows should cancel superseded runs with a concurrency group.
 in every job, clears it.
 
 **Why it matters.** GitHub
-[documents](https://github.com/github/docs/blob/44f009da482ef1470b37ffea456821014d892a1f/data/reusables/actions/jobs/section-using-concurrency.md#L1)
+[documents](https://github.com/github/docs/blob/3307f9dad9f9392d39c84fdb612f0c4046bbcc41/data/reusables/actions/jobs/section-using-concurrency.md#L1)
 `concurrency` as the way to keep "only a single job or workflow using the same concurrency group" running at a time.
 Without it, every push keeps its own run, and the superseded ones still occupy runners until they finish.
 
@@ -992,14 +994,14 @@ Deprecated workflow commands and removed opt-out variables must not be used.
 expression, at workflow, job, or step level. A comment that names a command runs nothing and is not reported, and
 `false` on either variable is not reported.
 
-**Why it matters.** GitHub disabled `set-env` and `add-path` and deprecated `set-output` and `save-state` in two
-changelog posts
-([2020-10-01](https://github.blog/changelog/2020-10-01-github-actions-deprecating-set-env-and-add-path-commands/),
-[2022-10-11](https://github.blog/changelog/2022-10-11-github-actions-deprecating-save-state-and-set-output-commands/)),
+**Why it matters.** GitHub deprecated `set-env` and `add-path` in a
+[2020-10-01 changelog post](https://github.blog/changelog/2020-10-01-github-actions-deprecating-set-env-and-add-path-commands/),
+and `set-output` and `save-state` in a
+[2022-10-11 changelog post](https://github.blog/changelog/2022-10-11-github-actions-deprecating-save-state-and-set-output-commands/),
 and removed the Node 20 opt-out with Node 20 itself
 ([2026-09-23](https://github.blog/changelog/2026-09-23-node-20-is-no-longer-available-in-github-actions/)). The
-replacement is an environment file, so a script that still uses a command writes its value through a channel GitHub
-no longer supports, and a later step that reads it can find nothing.
+replacement is an environment file, so a script that still uses a command writes its value through a channel GitHub no
+longer supports, and a later step that reads it can find nothing.
 
 **Example.**
 
@@ -1072,15 +1074,16 @@ after [Fixes](../fixes.md). Running it on the example changes the one line:
 | `echo "::set-env name=X::1"` | `echo "X=1" >> "${GITHUB_ENV}"` |
 | `echo "::add-path::/opt/bin"` | `printf '%s\n' "/opt/bin" >> "${GITHUB_PATH}"` |
 
-A step stays unfixed when it does not run bash or sh, when its script is a folded or quoted YAML scalar, when a line
-is not exactly one `echo` with one argument, when the name or the value holds something the new form cannot carry
-(a non-literal name, the value's own quote, a trailing `\`, an unquoted glob or substitution), when an `add-path`
-path holds `\` or is unquoted with a space or `$`, when the script holds `%25`, `%0D`, or `%0A`, when the command
-sits in a heredoc, a quoted string that spans lines, or a line continued with `\`, when the script uses `$'...'`
-quoting, or when the rewrite would be a new finding. A value that expands to several lines at run time changes behavior, so use the
+A step stays unfixed when it does not run bash or sh, or its script is a folded or quoted YAML scalar. It also stays
+unfixed when a line is not exactly one `echo` with one argument, or when the name or the value holds something the new
+form cannot carry: a non-literal name, the value's own quote, a trailing `\`, or an unquoted glob or substitution. An
+`add-path` path that holds `\`, or is unquoted with a space or `$`, also stays unfixed, as does a script that holds
+`%25`, `%0D`, or `%0A`. Last, a command in a heredoc, a quoted string that spans lines, or a line continued with `\`
+stays unfixed, as do `$'...'` quoting and any rewrite that would add a finding. A value that expands to several lines at
+run time changes behavior, so use the
 [multiline syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#multiline-strings)
-for it. The opt-out variables are never fixed: delete the `env` entry, and for the Node 20 opt-out upgrade the action
-to a release that runs on Node 24. To ignore a finding, see [ignoring findings](../configuration.md#ignoring-findings).
+for it. The opt-out variables are never fixed: delete the `env` entry, and for the Node 20 opt-out upgrade the action to
+a release that runs on Node 24. To ignore a finding, see [ignoring findings](../configuration.md#ignoring-findings).
 
 All fixtures for this rule: [examples](../rule-examples.md#deprecated-command).
 
