@@ -28,9 +28,8 @@ preserving comments and formatting. `crosgha` stands for aCtions Repair Of miSco
 - **Entry points:** the CLI, `crosgha hook install` (git pre-push hook), and the Action with a sha256-verified
   release binary, in report mode or PR mode (`fix: pull-request`, optionally with `dangerously-auto-merge`).
 
-This repo is published on its own. When it is checked out inside the research workspace, `CLAUDE.workspace.md` is a
-local-only symlink to the workspace guide, which covers the tool map, curated smell taxonomy, and reproduction harness.
-It is listed in `.git/info/exclude` and never committed.
+This repo is published on its own. The research workspace around it has its own guide (`../CLAUDE.md`), which covers the
+tool map, curated smell taxonomy, and reproduction harness.
 
 ## Commands
 
@@ -52,7 +51,7 @@ Before creating, editing, or moving a file, read the accepted entries in `docs/s
    - generic crates, with caret requirements: `anstream`, `anstyle`, `clap`, `serde`, `serde_json`, `ureq`
    - allowed but unused, pinned with `=` if ever added: `github-actions-models`, `github-actions-expressions`
 
-   Never embed, vendor, or shell out to another detector (zizmor's audit crate, actionlint, poutine, …) for detection or fix validation. Rule *concepts* come from the literature and tool docs, cited in code comments. Our own untrusted-context list is derived from GitHub's docs. Schemas are data, not detectors: key sets may be derived from GitHub's published schema (`actions/languageservices`) and cross-checked against SchemaStore, each cited with a commit SHA in a code comment, but no JSON Schema validator crate and no vendored schema file, since SchemaStore disagrees with GitHub's schema and is the source ghlint validates against. No third-party linter runs on this repo either: crosgha checks our own workflows in CI and the pre-push hook. cargo-deny is allowed because it checks dependencies, not workflows: RustSec advisories, licenses, sources, and a ban on detector crates (`deny.toml`). `clippy.toml` enforces rules 1 and 2 (and part of rule 6): only `src/hook.rs` runs a process, and only `filesystem::replace` writes a workflow. Compatibility is allowed: reading another tool's config format, accepting its rule IDs as aliases, and rewriting its Action step in `migrate`. Running or porting its detection logic is not.
+   Never embed, vendor, or shell out to another detector (zizmor's audit crate, actionlint, poutine, …) for detection or fix validation. Rule *concepts* come from the literature and tool docs, cited in code comments. Our own untrusted-context list is derived from GitHub's docs. Schemas are data, not detectors: key sets may be derived from GitHub's published schema (`actions/languageservices`) and cross-checked against SchemaStore, each cited with a commit SHA in a code comment, but no JSON Schema validator crate and no vendored schema file, since SchemaStore disagrees with GitHub's schema and is the source ghlint validates against. No third-party linter runs on this repo either: crosgha checks our own workflows in CI and the pre-push hook. cargo-deny is allowed because it checks dependencies, not workflows: RustSec advisories, licenses, sources, and a ban on the `zizmor` crate (`deny.toml`). `clippy.toml` enforces rules 1 and 2 (and part of rule 6): only `src/hook.rs` runs a process, and only `filesystem::replace` writes a workflow. Compatibility is allowed: reading another tool's config format, accepting its rule IDs as aliases, and rewriting its Action step in `migrate`. Running or porting its detection logic is not.
 2. **Fix validation is ours.** A fix is accepted only when all three hold:
    - the patched file re-parses
    - the targeted smell is gone and no new smell appeared
@@ -124,6 +123,7 @@ install.sh                  `curl | sh` installer: verified release binary into 
 docs/ARCHITECTURE.md        Module interfaces and Action flow
 docs/rust-style.md          Rust style guide (rule 6)
 docs/*.md                   User docs linked from README.md; docs/rules.md is checked against the code by tests/report.rs
+docs/standards.md           Published standards (OWASP, SLSA, OpenSSF, CIS) mapped to rules; docs/github-guidance.md does GitHub's
 docs/rule-examples.md       Generated from tests/fixtures/: `CROSGHA_BLESS=1 cargo test --test report`
 tests/cli.rs                end-to-end scans: inputs, discovery, exit status, flags
 tests/{fix,config,report,repository,migrate,hook}.rs  end-to-end tests per feature
