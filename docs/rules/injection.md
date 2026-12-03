@@ -234,12 +234,15 @@ Privileged triggers must not check out or run pull request code.
 | error | regular | workflow | none | none |
 
 **What it reports.** A step that checks out or fetches the pull request's code in a workflow triggered by
-`pull_request_target` or `workflow_run`. The checkout form is `actions/checkout` with `ref` or `repository` naming
-the fork's head: `github.event.pull_request.head.*`, `merge_commit_sha`, `github.head_ref`, `refs/pull/`, or
-`github.event.workflow_run.head_*`. The fetch form is `gh pr checkout`, or `git fetch`, `pull`, `clone`, `checkout`,
-or `switch` whose arguments hold `pull/` or one of those refs; options before the subcommand and a `sudo` wrapper
-are read through. Comparisons ignore case and bracket style. Fetching the base branch, and a pull request number
-used only in a message or an API URL, are not reported.
+`pull_request_target`, `workflow_run`, or `issue_comment`. The checkout form is `actions/checkout` with `ref` or
+`repository` naming the fork's head: `github.event.pull_request.head.*`, `merge_commit_sha`, `github.head_ref`,
+`refs/pull/`, or `github.event.workflow_run.head_*`. The fetch form is `gh pr checkout`, or `git fetch`, `pull`,
+`clone`, `checkout`, or `switch` whose arguments hold `pull/` or one of those refs; options before the subcommand and a
+`sudo` wrapper are read through. On `issue_comment` only the `refs/pull/` and `pull/` forms and `gh pr checkout` count,
+because the other refs are empty there, and an `if:` that checks the commenter does not clear the finding: the pull
+request can change after the comment. A SHA taken from a step output is not recognized. Comparisons ignore case and
+bracket style. Fetching the base branch, and a pull request number used only in a message or an API URL, are not
+reported.
 
 **Why it matters.** GitHub Security Lab's
 ["preventing pwn requests"](https://securitylab.github.com/resources/github-actions-preventing-pwn-requests/)

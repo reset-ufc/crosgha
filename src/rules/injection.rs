@@ -212,13 +212,19 @@ const HEAD_REFS: &[&str] = &[
     "github.event.workflow_run.head_",
 ];
 
+/// The same for `issue_comment`. The other `HEAD_REFS` are empty there, so a checkout of them takes
+/// the default branch: `head_ref` "is only available when the event that triggers a workflow run is
+/// either `pull_request` or `pull_request_target`", and the payload has no pull request object.
+/// https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#github-context
+const COMMENT_HEAD_REFS: &[&str] = &["refs/pull/"];
+
 /// Whether a step checks out or fetches the pull request's code, which the author controls.
-/// Any ref of the fork repository counts, so `repository` alone is enough. Context paths are
-/// compared as `untrusted_contexts` reads them: lowercased, with index syntax made dotted.
-fn checks_out_head(step: &common::Step) -> bool {
+/// Any ref of the fork repository counts, so `repository` alone is enough. `heads` are compared as
+/// `untrusted_contexts` reads context paths: lowercased, with index syntax made dotted.
+fn checks_out_head(step: &common::Step, heads: &[&str]) -> bool {
     let mentions_head = |text: &str| {
         let text = expression::dotted(&text.to_ascii_lowercase());
-        HEAD_REFS.iter().any(|head| text.contains(head))
+        heads.iter().any(|head| text.contains(head))
     };
     let checkout = step
         .uses()
@@ -245,14 +251,21 @@ fn checks_out_head(step: &common::Step) -> bool {
     checkout || fetch
 }
 
+// `issue_comment` is as exposed when it runs pull request code, whoever commented: "vulnerable in
+// the same way", and the pull request can change after the comment.
+// https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target
 pub fn pwn_request(workflow: &Workflow) -> Result<Vec<Finding>, String> {
-    if !common::has_trigger(workflow, PRIVILEGED_TRIGGERS) {
+    let heads = if common::has_trigger(workflow, PRIVILEGED_TRIGGERS) {
+        HEAD_REFS
+    } else if common::has_trigger(workflow, &["issue_comment"]) {
+        COMMENT_HEAD_REFS
+    } else {
         return Ok(Vec::new());
-    }
+    };
     let mut findings = Vec::new();
     for job in common::jobs(workflow) {
         for step in common::steps(&job) {
-            if checks_out_head(&step) {
+            if checks_out_head(&step, heads) {
                 findings.push(common::finding(
                     workflow,
                     &PWN_REQUEST,
@@ -487,7 +500,10 @@ pub fn cache_poisoning(workflow: &Workflow) -> Result<Vec<Finding>, String> {
     if common::has_trigger(workflow, PRIVILEGED_TRIGGERS) {
         for job in common::jobs(workflow) {
             let steps = common::steps(&job);
-            let Some(checkout) = steps.iter().position(checks_out_head) else {
+            let Some(checkout) = steps
+                .iter()
+                .position(|step| checks_out_head(step, HEAD_REFS))
+            else {
                 continue;
             };
             let saves = steps
