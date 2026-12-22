@@ -153,6 +153,30 @@ pub fn link_target(path: &Path) -> Option<PathBuf> {
     link.then(|| fs::canonicalize(path).ok()).flatten()
 }
 
+/// The file a write to `path` changes: `identity` after following symbolic links, dangling ones
+/// included, so a link to a file that does not exist yet names that file.
+pub fn write_target(path: &Path) -> PathBuf {
+    let mut current = path.to_path_buf();
+    // Bounded, so a cycle of links ends here; the write then fails on its own.
+    for _ in 0..40 {
+        let Ok(metadata) = fs::symlink_metadata(&current) else {
+            break;
+        };
+        if !metadata.file_type().is_symlink() {
+            break;
+        }
+        let Ok(link) = fs::read_link(&current) else {
+            break;
+        };
+        let parent = current
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        current = parent.join(link);
+    }
+    identity(&current)
+}
+
 /// A Dependabot config shares the `.yml` extension but is not a workflow.
 pub fn is_dependabot(path: &Path) -> bool {
     path.is_file()
