@@ -148,3 +148,21 @@ deny.toml                   cargo-deny: advisories, licenses, sources, banned de
 - "Allow GitHub Actions to create and approve pull requests" is enabled, so release-please can open its release PR.
 
 No PAT or secret is needed: `release-please.yml` dispatches `release.yml` with the default `GITHUB_TOKEN`.
+
+## Merge order around a release
+
+GitHub rejects publishing a release whose target commit modifies `.github/workflows/` relative to the default branch,
+and `GITHUB_TOKEN` cannot be authorized for that change ([REST: releases](https://docs.github.com/en/rest/releases/releases)).
+
+Rule: from the merge of a release pull request until the `release.yml` run for its tag succeeds, merge nothing that
+changes `.github/workflows/`, Dependabot updates included. Check the latest run: `gh run list --workflow release.yml --limit 1`.
+
+Recovery when `release.yml` fails at "Create GitHub Release" and the draft stays unpublished:
+
+1. Confirm the 403: `gh run view <run-id> --log-failed | grep "HTTP 403"`, with `<run-id>` from the list above.
+2. Read the draft tag, its commit, and its assets: `gh api repos/reset-ufc/crosgha/releases --jq '.[] | select(.draft) | {tag_name, target_commitish, assets: [.assets[].name]}'`.
+3. Fetch `master`: `git fetch origin`.
+4. Confirm the workflows differ: `git diff --stat <target_commitish> origin/master -- .github/workflows`. Any output confirms the block.
+5. Check the token scope: `gh auth status` lists `workflow`. If it does not, run `gh auth refresh -h github.com -s workflow` and finish the browser prompt.
+6. Publish the draft with your own login: `gh release edit <tag> -R reset-ufc/crosgha --draft=false --target <target_commitish>`.
+7. Confirm the tag: `git ls-remote --tags origin <tag>` prints `<target_commitish>`.
