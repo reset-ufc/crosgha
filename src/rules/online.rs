@@ -580,6 +580,26 @@ pub fn archived_offline(workflow: &Workflow) -> Result<Vec<Finding>, String> {
         .collect()
 }
 
+/// Whether GitHub's secret scanning is enabled for `repository`. The API sends `security_and_analysis` only to an
+/// admin or a security manager, so a response without it counts as not enabled.
+pub fn secret_scanning(github: &GitHub, repository: &str) -> Result<bool, ApiError> {
+    // The block and its admin requirement are in the REST description, at the `Get a repository` operation (#L53353)
+    // and its schema `security-and-analysis` (secret_scanning.status, #L120467):
+    // https://github.com/github/rest-api-description/blob/71ca417c7b4469e6f3a3ab376751ba48e3dd1985/descriptions/api.github.com/api.github.com.yaml#L53360
+    let endpoint = format!("/repos/{repository}");
+    let repo = github.request(&endpoint).and_then(|found| {
+        found.ok_or_else(|| ApiError {
+            status: Some(404),
+            rate_limited: false,
+            message: format!("GitHub API {endpoint}: HTTP 404"),
+        })
+    })?;
+    Ok(repo
+        .pointer("/security_and_analysis/secret_scanning/status")
+        .and_then(|status| status.as_str())
+        == Some("enabled"))
+}
+
 /// A denied read (403, or 404 for a repository the token cannot see) comes back with
 /// `ApiError::denied`, so the caller can skip this rule instead of failing the scan.
 pub fn settings(github: &GitHub, repository: &str, path: &Path) -> Result<Vec<Located>, ApiError> {

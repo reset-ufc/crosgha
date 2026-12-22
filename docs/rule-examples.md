@@ -8009,79 +8009,6 @@ updates:
       default-days: 7
 ```
 
-## `missing-security-tooling`
-
-Repositories should have a SECURITY.md and code owners for their workflows, and run dependency updates, CodeQL, dependency review, and OpenSSF Scorecard.
-
-**Non-compliant**
-
-`tests/fixtures/repos/missing-security-tooling/.github/workflows/ci.yml`
-
-```yaml
-name: CI
-on: [push]
-permissions: {}
-jobs:
-  test:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - name: Test
-        run: make test
-```
-
-**Compliant**
-
-`tests/fixtures/repos/hardened/.github/dependabot.yml`
-
-```yaml
-version: 2
-updates:
-  - package-ecosystem: github-actions
-    directory: /
-    schedule:
-      interval: weekly
-    cooldown:
-      default-days: 7
-```
-
-`tests/fixtures/repos/hardened/.github/workflows/security.yml`
-
-```yaml
-name: Security
-on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
-permissions: {}
-jobs:
-  codeql:
-    permissions:
-      security-events: write
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: github/codeql-action/init@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-      - uses: github/codeql-action/analyze@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-  review:
-    if: github.event_name == 'pull_request'
-    permissions:
-      contents: read
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/dependency-review-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-  scorecard:
-    permissions:
-      security-events: write
-      id-token: write
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: ossf/scorecard-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-```
-
 ## `unlocked-action`
 
 An action used by an onboarded workflow must be listed in the workflow dependency lockfile.
@@ -8150,6 +8077,8 @@ workflows:
         - 'actions/dependency-review-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
         - 'github/codeql-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
         - 'ossf/scorecard-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+        - 'gitleaks/gitleaks-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+        - 'zizmorcore/zizmor-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
 dependencies:
     'actions/dependency-review-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa':
         ref: 'v4.8.2'
@@ -8166,6 +8095,16 @@ dependencies:
         commit: 'sha1-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
         owner_id: 67707773
         repo_id: 415183236
+    'gitleaks/gitleaks-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa':
+        ref: 'v3.0.0'
+        commit: 'sha1-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+        owner_id: 90395851
+        repo_id: 242854909
+    'zizmorcore/zizmor-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa':
+        ref: 'v0.9.2'
+        commit: 'sha1-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+        owner_id: 210636713
+        repo_id: 985558803
 ```
 
 `tests/fixtures/repos/hardened/.github/workflows/security.yml`
@@ -8184,8 +8123,15 @@ jobs:
       security-events: write
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      matrix:
+        language: [javascript-typescript]
+        include:
+          - language: actions
     steps:
       - uses: github/codeql-action/init@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          languages: ${{ matrix.language }}
       - uses: github/codeql-action/analyze@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   review:
     if: github.event_name == 'pull_request'
@@ -8195,6 +8141,14 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/dependency-review-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          allow-licenses: MIT, Apache-2.0
+      - uses: actions/dependency-review-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          config-file: ./.github/dependency-review.yml
+      - uses: actions/dependency-review-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          deny-licenses: GPL-3.0
   scorecard:
     permissions:
       security-events: write
@@ -8203,6 +8157,122 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: ossf/scorecard-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  secrets:
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: gitleaks/gitleaks-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  scanners:
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: zizmorcore/zizmor-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+```
+
+## `missing-security-tooling`
+
+Repositories should have a SECURITY.md and code owners, update dependencies, and run code, dependency, secret, license, and workflow scanners.
+
+**Non-compliant**
+
+`tests/fixtures/repos/missing-security-tooling/.github/workflows/ci.yml`
+
+```yaml
+name: CI
+on: [push]
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Test
+        run: make test
+```
+
+**Compliant**
+
+`tests/fixtures/repos/hardened/.github/dependabot.yml`
+
+```yaml
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+```
+
+`tests/fixtures/repos/hardened/.github/workflows/security.yml`
+
+```yaml
+name: Security
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions: {}
+jobs:
+  codeql:
+    permissions:
+      security-events: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        language: [javascript-typescript]
+        include:
+          - language: actions
+    steps:
+      - uses: github/codeql-action/init@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          languages: ${{ matrix.language }}
+      - uses: github/codeql-action/analyze@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  review:
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/dependency-review-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          allow-licenses: MIT, Apache-2.0
+      - uses: actions/dependency-review-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          config-file: ./.github/dependency-review.yml
+      - uses: actions/dependency-review-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          deny-licenses: GPL-3.0
+  scorecard:
+    permissions:
+      security-events: write
+      id-token: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: ossf/scorecard-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  secrets:
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: gitleaks/gitleaks-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  scanners:
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: zizmorcore/zizmor-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 ```
 
 ## `repo-org-settings`

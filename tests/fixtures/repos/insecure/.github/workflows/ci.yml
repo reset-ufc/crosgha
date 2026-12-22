@@ -13,3 +13,31 @@ jobs:
           persist-credentials: false
       - name: Test
         run: make test
+  codeql:
+    permissions:
+      security-events: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      # The language list names JavaScript only, so workflows are not analyzed.
+      - uses: github/codeql-action/init@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          languages: javascript-typescript
+      - uses: github/codeql-action/analyze@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  review:
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # No license input: the review checks vulnerabilities only.
+      - uses: actions/dependency-review-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  lint:
+    permissions: {}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # GitLeaks is switched off, so the secret scanner is missing; the workflow linters stay on.
+      - uses: super-linter/super-linter@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        env:
+          VALIDATE_GITLEAKS: false

@@ -7,29 +7,59 @@ setting.
 
 ## `missing-security-tooling`
 
-Repositories should have a SECURITY.md and code owners for their workflows, and run dependency updates, CodeQL,
-dependency review, and OpenSSF Scorecard.
+Repositories should have a SECURITY.md and code owners, update dependencies, and run code, dependency, secret, license,
+and workflow scanners.
 
 | Severity | Persona | Scope | Fix | Equivalent in |
 |---|---|---|---|---|
 | note | auditor | repository | none | none |
 
-**What it reports.** Six separate findings, one per missing piece. The first is reported when no update config exists:
-`.github/dependabot.yml` or `.yaml`, `.renovaterc`, or a `renovate.json`, `.github/renovate.json`, or `.renovaterc.json`
-(also with the extensions `.jsonc` and `.json5`). The next three are reported when no step of the
-`.github/workflows/*.yml` and `*.yaml` files uses `github/codeql-action/analyze`, `actions/dependency-review-action`, or
-`ossf/scorecard-action`. The names are read without case. A step that calls one of them through another action or a
-reusable workflow is not recognized, and neither is CodeQL's default setup, which has no workflow file. What an update
-config or a scanner step is set to do is not read.
+**What it reports.** One finding per missing piece:
 
-The fifth is reported when no `SECURITY.md` exists in `.github`, the root, or `docs`, in any letter case. With a token
-and a known repository (`--repository`, or a remote input), the owner's `.github` repository can supply one, if it is
-public. A failed API read reports nothing about it. Offline, that default is not read, and the message says so.
+- **Dependency updates:** no `.github/dependabot.yml` or `.yaml`, `.renovaterc`, or `renovate.json`,
+  `.github/renovate.json`, or `.renovaterc.json` (also with the extensions `.jsonc` and `.json5`). What the file sets is
+  not read.
+- **Scanners:** no step of the `.github/workflows/*.yml` and `*.yaml` files runs a scanner of one of the five kinds in
+  the table below, one finding per kind. A repository without workflows gets no finding about the last two kinds.
+- **License check:** the dependency review runs, but no step of it sets `allow-licenses`, `deny-licenses`, or
+  `config-file`. The config file is not read.
+- **CodeQL for workflows:** CodeQL runs, but the `languages` of every `github/codeql-action/init` step leave out
+  `actions`. A list that comes from the job's matrix is read. Without the input, or with another expression, nothing is
+  reported, because CodeQL can then detect the language itself.
+- **Policy files:** no `SECURITY.md`, or no code owner for the workflows.
 
-The sixth is reported when no `CODEOWNERS` line gives an owner to a file in `.github/workflows`. The scan reads the
-first `CODEOWNERS` file that it finds in `.github`, the root, or `docs`, and a file over 3 MB counts as having no
-owners. A line it does not model (a leading `!`, a `[ ]`, a backslash, or a word that is neither an owner nor a comment)
-makes it report nothing about code owners. A repository without workflows gets no sixth finding.
+| Kind | Actions | Commands |
+|---|---|---|
+| CodeQL | `github/codeql-action/analyze` | |
+| Dependency review | `actions/dependency-review-action` | |
+| OpenSSF Scorecard | `ossf/scorecard-action` | |
+| Secret scanner | `gitleaks/gitleaks-action`, `zricethezav/gitleaks-action`, `gacts/gitleaks`, `trufflesecurity/trufflehog`, `GitGuardian/ggshield-action`, Super-Linter | `gitleaks git`, `dir`, `detect`, or `protect`; `trufflehog git`, `github`, or `filesystem` |
+| Workflow scanner | `reset-ufc/crosgha`, `zizmorcore/zizmor-action`, `raven-actions/actionlint`, `reviewdog/action-actionlint`, `devops-actions/actionlint`, `docker://rhysd/actionlint`, `synacktiv/action-octoscan`, `boostsecurityio/poutine-action`, Super-Linter | `crosgha`, `zizmor`, `actionlint`, `ghalint run` or `run-action`, `poutine analyze_local`, `octoscan scan` |
+
+Action names are read without case. A command also counts through `uvx`, `uv tool run`, `uv run`, or `pipx run`, and
+through an expression that names it, such as `${{ steps.get_actionlint.outputs.executable }}`. A command that only
+prints its version or help does not count. Super-Linter is `super-linter/super-linter` or its old name
+`github/super-linter`, with or without `/slim`. It does not count as a secret scanner when `VALIDATE_GITLEAKS` is
+`false`, or as a workflow scanner when both `VALIDATE_GITHUB_ACTIONS` and `VALIDATE_GITHUB_ACTIONS_ZIZMOR` are. Its
+version is not checked, so an old release counts even if it did not include these scanners yet. The source of each entry
+is cited in [`src/rules/repository.rs`](https://github.com/reset-ufc/crosgha/blob/master/src/rules/repository.rs).
+
+GitHub's own secret scanning replaces a secret scanner when the API reports it enabled. The scan asks for it only with a
+token and a known repository (`--repository`, or a remote input), and GitHub answers only to an admin or a security
+manager of the repository. Otherwise the workflows alone decide.
+
+Not recognized: a scanner that another action or a reusable workflow calls, `docker run` of a scanner image, CodeQL's
+default setup, which has no workflow file, MegaLinter, whose configuration selects the scanners, and license scanners
+other than the dependency review.
+
+The `SECURITY.md` finding is reported when none exists in `.github`, the root, or `docs`, in any letter case. With a
+token and a known repository (`--repository`, or a remote input), the owner's `.github` repository can supply one, if it
+is public. A failed API read reports nothing about it. Offline, that default is not read, and the message says so.
+
+The code owner finding is reported when no `CODEOWNERS` line gives an owner to a file in `.github/workflows`. The scan
+reads the first `CODEOWNERS` file that it finds in `.github`, the root, or `docs`, and a file over 3 MB counts as having
+no owners. A line it does not model (a leading `!`, a `[ ]`, a backslash, or a word that is neither an owner nor a
+comment) makes it report nothing about code owners. A repository without workflows does not get this finding.
 
 Apart from the update configs, the policy files, and the owner's `.github` repository, it reads nothing outside
 `.github/workflows`. Inline ignore comments and the config `ignore` entries do not apply to it, because its findings
@@ -39,8 +69,8 @@ apply to the whole repository. Disable it with `rules.missing-security-tooling.d
 **Why it matters.** Fares et al. (arXiv [2601.14455](https://arxiv.org/abs/2601.14455), hardening gap FGB-05) and
 StepSecurity's secure-repo checks cover these controls
 ([`src/rules/repository.rs`](https://github.com/reset-ufc/crosgha/blob/master/src/rules/repository.rs)). Each check
-catches a supply chain gap before merge: a vulnerable dependency, a code flaw, a new dependency added in a pull request,
-or weak repository security practices.
+catches a supply chain gap before merge: a vulnerable dependency, a code flaw, a leaked secret, a license outside the
+policy, a flaw in a workflow, or weak repository security practices.
 
 **Example.** The fixture is a repository with one workflow and no update config:
 
@@ -69,32 +99,42 @@ Run on the fixture repository with `--offline --persona auditor` (findings of th
 note[missing-security-tooling]: repository has no automated dependency updates (Dependabot or Renovate)
  --> ./.github:1:1
   = at: repository
-  = help: Repositories should have a SECURITY.md and code owners for their workflows, and run dependency updates, CodeQL, dependency review, and OpenSSF Scorecard.
+  = help: Repositories should have a SECURITY.md and code owners, update dependencies, and run code, dependency, secret, license, and workflow scanners.
 
 note[missing-security-tooling]: repository has no CodeQL workflow
  --> ./.github:1:1
   = at: repository
-  = help: Repositories should have a SECURITY.md and code owners for their workflows, and run dependency updates, CodeQL, dependency review, and OpenSSF Scorecard.
+  = help: Repositories should have a SECURITY.md and code owners, update dependencies, and run code, dependency, secret, license, and workflow scanners.
 
 note[missing-security-tooling]: repository has no dependency review workflow
  --> ./.github:1:1
   = at: repository
-  = help: Repositories should have a SECURITY.md and code owners for their workflows, and run dependency updates, CodeQL, dependency review, and OpenSSF Scorecard.
+  = help: Repositories should have a SECURITY.md and code owners, update dependencies, and run code, dependency, secret, license, and workflow scanners.
 
 note[missing-security-tooling]: repository has no OpenSSF Scorecard workflow
  --> ./.github:1:1
   = at: repository
-  = help: Repositories should have a SECURITY.md and code owners for their workflows, and run dependency updates, CodeQL, dependency review, and OpenSSF Scorecard.
+  = help: Repositories should have a SECURITY.md and code owners, update dependencies, and run code, dependency, secret, license, and workflow scanners.
+
+note[missing-security-tooling]: repository has no secret scanner workflow
+ --> ./.github:1:1
+  = at: repository
+  = help: Repositories should have a SECURITY.md and code owners, update dependencies, and run code, dependency, secret, license, and workflow scanners.
+
+note[missing-security-tooling]: repository has no GitHub Actions scanner workflow
+ --> ./.github:1:1
+  = at: repository
+  = help: Repositories should have a SECURITY.md and code owners, update dependencies, and run code, dependency, secret, license, and workflow scanners.
 
 note[missing-security-tooling]: repository has no SECURITY.md (looked in .github, the root, and docs; the owner's .github repository was not read)
  --> ./.github:1:1
   = at: repository
-  = help: Repositories should have a SECURITY.md and code owners for their workflows, and run dependency updates, CodeQL, dependency review, and OpenSSF Scorecard.
+  = help: Repositories should have a SECURITY.md and code owners, update dependencies, and run code, dependency, secret, license, and workflow scanners.
 
 note[missing-security-tooling]: repository has no code owners for .github/workflows (looked in .github, the root, and docs)
  --> ./.github:1:1
   = at: repository
-  = help: Repositories should have a SECURITY.md and code owners for their workflows, and run dependency updates, CodeQL, dependency review, and OpenSSF Scorecard.
+  = help: Repositories should have a SECURITY.md and code owners, update dependencies, and run code, dependency, secret, license, and workflow scanners.
 ```
 
 Every finding points at the repository as a whole, so the location is the `.github` directory, at line 1. The sample is
@@ -102,7 +142,7 @@ the output offline. With a token, the SECURITY.md message names the owner's `.gi
 was not read.
 
 Compliant: the [hardened fixture](https://github.com/reset-ufc/crosgha/tree/master/tests/fixtures/repos/hardened) holds
-an update config, a SECURITY.md, a CODEOWNERS file, and one workflow that runs the three scanners:
+an update config, a SECURITY.md, a CODEOWNERS file, and one workflow that runs the five scanners:
 
 ```
 .github/
@@ -116,10 +156,11 @@ an update config, a SECURITY.md, a CODEOWNERS file, and one workflow that runs t
 That repository reports no `missing-security-tooling` finding.
 
 **How to fix.** Add `.github/dependabot.yml` with one `updates` entry per ecosystem, and a workflow that runs
-`github/codeql-action/init` and `github/codeql-action/analyze`, `actions/dependency-review-action` on pull requests, and
-`ossf/scorecard-action`. Add `.github/SECURITY.md` with how to report a vulnerability, and `.github/CODEOWNERS` with a
-line such as `/.github/workflows/ @your-team`. GitHub requires each owner to have write access to the repository.
-`--fix` does not rewrite this finding because it creates no files.
+`github/codeql-action/init`, with `actions` in its `languages`, and `github/codeql-action/analyze`,
+`actions/dependency-review-action` with a license list on pull requests, `ossf/scorecard-action`, a secret scanner, and
+a workflow scanner. Add `.github/SECURITY.md` with how to report a vulnerability, and `.github/CODEOWNERS` with a line
+such as `/.github/workflows/ @your-team`. GitHub requires each owner to have write access to the repository. `--fix`
+does not rewrite this finding because it creates no files.
 
 All fixtures for this rule: [examples](../rule-examples.md#missing-security-tooling).
 

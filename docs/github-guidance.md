@@ -2,7 +2,7 @@
 
 This page maps the normative statements in GitHub's own Actions documentation to the rules crosgha has for them. It reflects [github/docs](https://github.com/github/docs) at commit [`3307f9d`](https://github.com/github/docs/tree/3307f9dad9f9392d39c84fdb612f0c4046bbcc41), read on 3 December 2026. Each quote links to its line at that commit. Other published standards are mapped in [Published standards](standards.md).
 
-Of the 97 statements below, 40 map to a rule, 29 are covered only partly, and 28 have no rule. "Partly" means the rule checks part of what GitHub asks, or checks it more strictly. "Not checked" means no rule in the [catalog](rules.md) decides it from the files crosgha reads. A mapped rule still recognizes only the forms its catalog entry describes. A rule link opens its summary and examples.
+Of the 98 statements below, 45 map to a rule, 30 are covered only partly, and 23 have no rule. "Partly" means the rule checks part of what GitHub asks, or checks it more strictly. "Not checked" means no rule in the [catalog](rules.md) decides it from the files crosgha reads. A mapped rule still recognizes only the forms its catalog entry describes. A rule link opens its summary and examples.
 
 crosgha reports a finding only for the rules marked below and only at the persona that includes them: `regular` by default, `pedantic` for hardening, `auditor` for heuristics that may be false positives ([personas](configuration.md#personas)). Some statements without a rule are operational advice that a static check cannot settle.
 

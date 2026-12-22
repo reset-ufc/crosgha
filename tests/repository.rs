@@ -38,10 +38,17 @@ fn missing_release_cooldown_and_missing_security_tooling_check_the_repository() 
     assert_eq!(cooldown.len(), 2, "{insecure}");
     assert!(cooldown[0].1.contains("dependabot.yml:9:"), "{insecure}");
     assert!(cooldown[1].1.contains("dependabot.yml:13:"), "{insecure}");
-    // Offline, the owner's `.github` default is not read, and the SECURITY.md gap says so.
+    // Offline, the owner's `.github` default is not read, and the SECURITY.md gap says so. CodeQL and dependency
+    // review run, but the language list leaves workflows out and the review checks no license. Super-Linter runs the
+    // workflow linters while its GitLeaks is switched off.
     let tooling = diagnostics(&insecure, "missing-security-tooling");
-    assert_eq!(tooling.len(), 5, "{insecure}");
-    for tool in ["CodeQL", "dependency review", "OpenSSF Scorecard"] {
+    assert_eq!(tooling.len(), 6, "{insecure}");
+    for tool in [
+        "OpenSSF Scorecard",
+        "secret scanner",
+        "license check",
+        "does not analyze workflows",
+    ] {
         assert!(
             tooling.iter().any(|(header, _)| header.contains(tool)),
             "{tool}: {insecure}"
@@ -59,11 +66,11 @@ fn missing_release_cooldown_and_missing_security_tooling_check_the_repository() 
         "{insecure}"
     );
 
-    // Comments, scripts, and another tool's SARIF upload name the scanners without running them.
+    // Comments, scripts, a `--version` run, and another tool's SARIF upload name the scanners without running them.
     // Renovate reads `.renovaterc.json5`, so updates are automated.
     let mentioned = scan("mentioned-tooling");
     let tooling = diagnostics(&mentioned, "missing-security-tooling");
-    assert_eq!(tooling.len(), 5, "{mentioned}");
+    assert_eq!(tooling.len(), 7, "{mentioned}");
     assert!(
         !mentioned.contains("automated dependency updates"),
         "{mentioned}"
@@ -122,6 +129,65 @@ fn scan_copy(label: &str, repository: &str, remove: &[&str], write: &[(&str, &st
         String::from_utf8_lossy(&output.stderr)
     );
     String::from_utf8(output.stdout).unwrap()
+}
+
+/// Each step is the only one of its repository, so each form is recognized, or not, on its own.
+#[test]
+fn a_step_that_runs_a_scanner_closes_the_gap_of_its_kind() {
+    const NONE: &[&str] = &[];
+    const SECRET: &[&str] = &["secret scanner"];
+    const WORKFLOW: &[&str] = &["GitHub Actions scanner"];
+    const BOTH: &[&str] = &["secret scanner", "GitHub Actions scanner"];
+    let sha = "a".repeat(40);
+    let cases = [
+        ("uses: GitGuardian/ggshield-action@SHA", SECRET),
+        ("uses: zricethezav/gitleaks-action@SHA", SECRET),
+        (
+            "run: gitleaks --config .gitleaks.toml detect --redact",
+            SECRET,
+        ),
+        ("run: trufflehog github --org example", SECRET),
+        ("run: gitleaks version", NONE),
+        ("uses: github/super-linter/slim@SHA", BOTH),
+        ("uses: docker://rhysd/actionlint:latest", WORKFLOW),
+        ("uses: docker://rhysd/actionlint:1.7.7@sha256:SHA", WORKFLOW),
+        ("uses: docker://rhysd/actionlint-other:latest", NONE),
+        ("uses: reviewdog/action-actionlint@SHA", WORKFLOW),
+        ("run: uvx zizmor@1.2.3 --format plain .", WORKFLOW),
+        ("run: uvx --from zizmor==1.2.3 zizmor .", WORKFLOW),
+        ("run: uvx ruff check zizmor", NONE),
+        (
+            "run: pipx run --pip-args='--constraint=pins.txt' zizmor .",
+            WORKFLOW,
+        ),
+        ("run: uv tool run zizmor .", WORKFLOW),
+        ("run: uv run --group lint zizmor .", WORKFLOW),
+        ("run: uv run zizmor --version", NONE),
+        ("run: pip install zizmor", NONE),
+        ("run: poutine analyze_local .", WORKFLOW),
+        (
+            "run: ${{ steps.get_actionlint.outputs.executable }} -color",
+            WORKFLOW,
+        ),
+        ("run: ${{ steps.tool.outputs.executable }} -color", NONE),
+    ];
+    for (step, found) in cases {
+        let step = step.replace("SHA", &sha);
+        let workflow = format!(
+            "on: [push]\njobs:\n  scan:\n    runs-on: ubuntu-24.04\n    steps:\n      - {step}\n"
+        );
+        let report = scan_copy(
+            "scanner-step",
+            "missing-security-tooling",
+            &[],
+            &[(".github/workflows/ci.yml", &workflow)],
+        );
+        let gaps = diagnostics(&report, "missing-security-tooling");
+        for kind in BOTH {
+            let missing = gaps.iter().any(|(header, _)| header.contains(kind));
+            assert_eq!(missing, !found.contains(kind), "{step}: {kind}\n{report}");
+        }
+    }
 }
 
 /// Whether the report has the code owners gap of `missing-security-tooling`.
@@ -838,6 +904,31 @@ fn a_remote_repository_checks_its_own_actions_settings() {
             .any(|path| path.contains("example/project")),
         "GITHUB_REPOSITORY was read for a remote input"
     );
+}
+
+/// An enabled GitHub secret scanning replaces the secret scanner note. A disabled one, and a response without the
+/// `security_and_analysis` block that a token without admin access gets, keep it.
+#[test]
+fn github_secret_scanning_stands_in_for_a_secret_scanner_workflow() {
+    let (api, _) = github_api(Api::default());
+    let repository = fixture("repos/insecure");
+    let secret_notes = |name: &str| {
+        let mut command = bin();
+        command
+            .args(["--persona", "auditor", "--fail-on", "none"])
+            .args(["--gh-hostname", &api, "--gh-token", TOKEN])
+            .args(["--repository", name])
+            .arg(&repository);
+        let scanned = reported(command, &repository.display().to_string(), "/insecure/");
+        scanned
+            .findings
+            .iter()
+            .filter(|finding| finding.4.contains("secret scanner"))
+            .count()
+    };
+    assert_eq!(secret_notes("example/secret-on"), 0);
+    assert_eq!(secret_notes("example/secret-off"), 1);
+    assert_eq!(secret_notes("example/no-block"), 1);
 }
 
 /// GitHub truncates a recursive tree over 100,000 entries or 7 MB. The scan then lists, one

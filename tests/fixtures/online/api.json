@@ -67,6 +67,23 @@
       }
     }
   ],
+  "/repos/example/secret-on": {
+    "security_and_analysis": {
+      "secret_scanning": {
+        "status": "enabled"
+      }
+    }
+  },
+  "/repos/example/secret-off": {
+    "security_and_analysis": {
+      "secret_scanning": {
+        "status": "disabled"
+      }
+    }
+  },
+  "/repos/example/no-block": {
+    "visibility": "public"
+  },
   "/repos/example/project/actions/permissions/workflow": {
     "default_workflow_permissions": "write",
     "can_approve_pull_request_reviews": true
