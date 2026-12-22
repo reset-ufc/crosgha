@@ -419,7 +419,7 @@ fn scan_remote(
     errors.extend(followed.errors);
     let mut repository = if tree.entry(".github")? == Some(Entry::Directory) {
         let secret = secret_scanning(rules::detect_secret_scanning(slug, &settings), &mut errors);
-        rules::detect_repository(&tree, &settings, &runs, secret)?
+        rules::detect_repository(&tree, &settings, &runs, secret, Some(slug))?
     } else {
         Vec::new()
     };
@@ -672,19 +672,20 @@ fn scan(args: &Args, paths: &[PathBuf], follower: Option<&GitHub>) -> Result<Sca
             )
         })
         .collect();
-    // Only `--repository` names the repository of local inputs, as for `repo-org-settings`. Each config group reads
-    // secret scanning with its own settings, so a directory's `missing-security-tooling` follows its config.
+    // `--repository` names the one repository of the local inputs, so it is not read for several.
+    let named = args
+        .repository
+        .as_deref()
+        .filter(|_| github_dirs.len() == 1);
+    // Each config group reads secret scanning with its own settings, so a directory's `missing-security-tooling`
+    // follows its config.
     let secret_reads = per_config(
         &github_dirs,
         &mut configs,
         &mut settings,
         |dirs, settings| {
             dirs.iter()
-                .map(|_| {
-                    args.repository
-                        .as_ref()
-                        .map(|name| rules::detect_secret_scanning(name, settings))
-                })
+                .map(|_| named.map(|name| rules::detect_secret_scanning(name, settings)))
                 .collect()
         },
     );
@@ -696,17 +697,18 @@ fn scan(args: &Args, paths: &[PathBuf], follower: Option<&GitHub>) -> Result<Sca
             ((github.clone(), secret), *owner)
         })
         .collect();
-    let mut repository = per_config(
-        &secrets,
-        &mut configs,
-        &mut settings,
-        |dirs, settings| {
-            engine::parallel_map(dirs, |(github, secret)| {
-                let root = github.parent().unwrap_or(Path::new("")).to_path_buf();
-                rules::detect_repository(&LocalTree::new(root, &parsed), settings, &runs, *secret)
-            })
-        },
-    );
+    let mut repository = per_config(&secrets, &mut configs, &mut settings, |dirs, settings| {
+        engine::parallel_map(dirs, |(github, secret)| {
+            let root = github.parent().unwrap_or(Path::new("")).to_path_buf();
+            rules::detect_repository(
+                &LocalTree::new(root, &parsed),
+                settings,
+                &runs,
+                *secret,
+                named,
+            )
+        })
+    });
     repository.extend(per_config(
         &dependabot,
         &mut configs,

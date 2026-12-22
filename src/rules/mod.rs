@@ -583,18 +583,22 @@ pub fn detect_secret_scanning(
     settings: &Settings,
 ) -> Result<bool, crate::github::ApiError> {
     match &settings.github {
-        Some(github) if enabled(&repository::TOOLING, settings) => online::secret_scanning(github, repository),
+        Some(github) if enabled(&repository::TOOLING, settings) => {
+            online::secret_scanning(github, repository)
+        }
         _ => Ok(false),
     }
 }
 
 /// Repository-level rules for `tree`, a repository with a `.github` directory. `runs` holds the chain
-/// facts of the workflows the scan parsed, and `secret_scanning` whether GitHub's secret scanning is enabled.
+/// facts of the workflows the scan parsed, `secret_scanning` whether GitHub's secret scanning is enabled, and
+/// `repository` its `owner/name`, when the scan knows it.
 pub fn detect_repository(
     tree: &dyn Tree,
     settings: &Settings,
     runs: &RunNodes,
     secret_scanning: bool,
+    repository: Option<&str>,
 ) -> Result<Vec<Located>, String> {
     let mut found = Vec::new();
     for (rule, detect) in REPOSITORY {
@@ -608,6 +612,11 @@ pub fn detect_repository(
     }
     if enabled(&repository::TOOLING, settings) {
         found.extend(repository::tooling(tree, secret_scanning)?);
+        found.extend(repository::policy(
+            tree,
+            settings.github.as_ref(),
+            repository,
+        )?);
     }
     if enabled(&repository::WORKFLOW_RUN_CHAIN, settings) {
         found.extend(repository::workflow_run_chains(

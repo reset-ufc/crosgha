@@ -38,10 +38,11 @@ fn missing_release_cooldown_and_missing_security_tooling_check_the_repository() 
     assert_eq!(cooldown.len(), 2, "{insecure}");
     assert!(cooldown[0].1.contains("dependabot.yml:9:"), "{insecure}");
     assert!(cooldown[1].1.contains("dependabot.yml:13:"), "{insecure}");
-    // CodeQL and dependency review run, but the language list leaves workflows out and the review checks no
-    // license. Super-Linter runs the workflow linters while its GitLeaks is switched off.
+    // Offline, the owner's `.github` default is not read, and the SECURITY.md gap says so. CodeQL and dependency
+    // review run, but the language list leaves workflows out and the review checks no license. Super-Linter runs the
+    // workflow linters while its GitLeaks is switched off.
     let tooling = diagnostics(&insecure, "missing-security-tooling");
-    assert_eq!(tooling.len(), 4, "{insecure}");
+    assert_eq!(tooling.len(), 6, "{insecure}");
     for tool in [
         "OpenSSF Scorecard",
         "secret scanner",
@@ -53,6 +54,17 @@ fn missing_release_cooldown_and_missing_security_tooling_check_the_repository() 
             "{tool}: {insecure}"
         );
     }
+    assert!(
+        tooling.iter().any(|(header, _)| header.contains(
+            "SECURITY.md (looked in .github, the root, and docs; the owner's .github repository was not read)"
+        )),
+        "{insecure}"
+    );
+    assert!(
+        tooling.iter().any(|(header, _)| header
+            .contains("code owners for .github/workflows (looked in .github, the root, and docs)")),
+        "{insecure}"
+    );
 
     // Comments, scripts, a `--version` run, and another tool's SARIF upload name the scanners without running them.
     // Renovate reads `.renovaterc.json5`, so updates are automated.
@@ -91,10 +103,233 @@ fn missing_release_cooldown_and_missing_security_tooling_check_the_repository() 
         "{hardened}"
     );
     let other = scan("other-scanners");
+    assert!(!other.contains("[missing-security-tooling]"), "{other}");
+}
+
+/// Scans a copy of the fixture `repository` with the auditor persona and no API. `remove` deletes files, and
+/// `write` creates or replaces them, both by path from the repository root.
+fn scan_copy(label: &str, repository: &str, remove: &[&str], write: &[(&str, &str)]) -> String {
+    let temp = TempDir::new(label);
+    let copy = temp.join(repository);
+    copy_tree(&fixture(&format!("repos/{repository}")), &copy);
+    for path in remove {
+        fs::remove_file(copy.join(path)).unwrap();
+    }
+    for (path, text) in write {
+        let file = copy.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    }
+    let output = bin()
+        .args(["--persona", "auditor", "--offline", "--fail-on", "none"])
+        .arg(copy.join(".github/workflows"))
+        .output()
+        .unwrap();
     assert!(
-        !other.contains("[missing-security-tooling]"),
-        "{other}"
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
     );
+    String::from_utf8(output.stdout).unwrap()
+}
+
+/// Whether the report has the code owners gap of `missing-security-tooling`.
+fn code_owners_gap(report: &str) -> bool {
+    diagnostics(report, "missing-security-tooling")
+        .iter()
+        .any(|(header, _)| header.contains("code owners for .github/workflows"))
+}
+
+/// A CODEOWNERS line gives the workflow an owner when the last line that covers it names one, as the docs
+/// describe. Each case says whether the scan reports no code owners gap.
+#[test]
+fn code_owners_decide_by_the_last_line_that_covers_a_workflow() {
+    let cases = [
+        ("* @owner\n", true),
+        ("/.github/ @owner\n", true),
+        (".github/workflows/security.yml @owner\n", true),
+        ("*.yml @owner\n", true),
+        ("**/workflows/*.yml @owner\n", true),
+        ("/.github/workflows/security.yml @owner # ok @other\n", true),
+        (
+            "/.github/ @owner\n/.github/workflows/security.yml @other\n",
+            true,
+        ),
+        (
+            "/.github/workflows/ @owner\n/.github/workflows/security.yml\n",
+            false,
+        ),
+        (
+            "/.github/workflows/security.yml @owner\n/.github/workflows/security.yml\n",
+            false,
+        ),
+        ("* @owner\n/.github/workflows/\n", false),
+        ("/docs/ @owner\n", false),
+        ("*.md @owner\n", false),
+        ("# only a comment\n", false),
+        // A `!` pattern and an unknown word are not modeled, so the scan reports nothing.
+        ("!/.github/workflows/security.yml @owner\n", true),
+        ("/.github/workflows/security.yml @owner oops\n", true),
+    ];
+    for (text, covered) in cases {
+        let report = scan_copy(
+            "code-owners",
+            "hardened",
+            &[],
+            &[(".github/CODEOWNERS", text)],
+        );
+        assert_eq!(code_owners_gap(&report), !covered, "{text:?}\n{report}");
+    }
+}
+
+/// GitHub reads the first CODEOWNERS file in `.github`, the root, then `docs`, and an earlier file hides the
+/// later ones. A file over 3 MB is not loaded, so it gives no owners.
+#[test]
+fn code_owners_are_read_from_the_first_place_that_has_one() {
+    let report = scan_copy(
+        "code-owners-place",
+        "hardened",
+        &[],
+        &[
+            (".github/CODEOWNERS", "# none\n"),
+            ("CODEOWNERS", "* @owner\n"),
+        ],
+    );
+    assert!(code_owners_gap(&report), "{report}");
+
+    let report = scan_copy(
+        "code-owners-root",
+        "hardened",
+        &[".github/CODEOWNERS"],
+        &[("CODEOWNERS", "* @owner\n")],
+    );
+    assert!(!code_owners_gap(&report), "{report}");
+
+    let report = scan_copy(
+        "code-owners-docs",
+        "hardened",
+        &[".github/CODEOWNERS"],
+        &[("docs/CODEOWNERS", "* @owner\n")],
+    );
+    assert!(!code_owners_gap(&report), "{report}");
+
+    let large = format!("# {}\n* @owner\n", "x".repeat(4 * 1024 * 1024));
+    let report = scan_copy(
+        "code-owners-size",
+        "hardened",
+        &[],
+        &[(".github/CODEOWNERS", large.as_str())],
+    );
+    assert!(code_owners_gap(&report), "{report}");
+}
+
+/// SECURITY.md counts in `.github`, the root, or `docs`, in any letter case. Without one, the gap says that
+/// the owner's `.github` repository was not read, because a scan offline cannot see it.
+#[test]
+fn security_policy_is_read_from_the_places_github_reads() {
+    let security_gap = |report: &str| {
+        diagnostics(report, "missing-security-tooling")
+            .iter()
+            .any(|(header, _)| header.contains("no SECURITY.md"))
+    };
+    for path in ["SECURITY.md", "docs/SECURITY.md", ".github/security.md"] {
+        let report = scan_copy(
+            "security-place",
+            "hardened",
+            &[".github/SECURITY.md"],
+            &[(path, "# Policy\n")],
+        );
+        assert!(!security_gap(&report), "{path}: {report}");
+    }
+
+    let report = scan_copy("security-none", "hardened", &[".github/SECURITY.md"], &[]);
+    assert!(security_gap(&report), "{report}");
+    assert!(
+        report.contains("the owner's .github repository was not read)"),
+        "{report}"
+    );
+}
+
+/// Through the API, the owner's `.github` repository supplies the SECURITY.md of a repository that has none,
+/// for a local scan with `--repository` and for a remote input alike.
+#[test]
+fn security_policy_default_comes_from_the_owner_through_the_api() {
+    let repository = fixture("repos/missing-security-tooling");
+    let (api, _) = github_api(Api::default());
+    let mut local = bin();
+    local
+        .args(["--persona", "auditor", "--fail-on", "none"])
+        .args(["--gh-hostname", &api, "--gh-token", TOKEN])
+        .args(["--repository", "fixture/missing-security-tooling"])
+        .arg(&repository);
+    let local = reported(
+        local,
+        &repository.display().to_string(),
+        "/missing-security-tooling/",
+    );
+    let remote = remote_findings(&api);
+    assert_eq!(remote.findings, local.findings, "{local:#?}");
+    assert!(
+        !remote
+            .findings
+            .iter()
+            .any(|finding| finding.4.contains("SECURITY.md")),
+        "{remote:#?}"
+    );
+    assert!(
+        remote
+            .findings
+            .iter()
+            .any(|finding| finding.4.contains("code owners")),
+        "{remote:#?}"
+    );
+}
+
+/// A 404 for the owner's `.github` repository means there is no default, and the gap says so. Any other
+/// failure says nothing about SECURITY.md.
+#[test]
+fn security_policy_gap_follows_the_owner_answer() {
+    let (api, _) = github_api(Api {
+        failures: &[("/repos/fixture/.github", "404 Not Found", "", "Not Found")],
+        ..Api::default()
+    });
+    let remote = remote_findings(&api);
+    assert!(
+        remote.findings.iter().any(|finding| finding.4.contains(
+            "SECURITY.md (looked in .github, the root, and docs, and the owner's .github repository)"
+        )),
+        "{remote:#?}"
+    );
+
+    let (api, _) = github_api(Api {
+        failures: &[(
+            "/repos/fixture/.github",
+            "500 Internal Server Error",
+            "",
+            "Server Error",
+        )],
+        ..Api::default()
+    });
+    let remote = remote_findings(&api);
+    assert!(
+        !remote
+            .findings
+            .iter()
+            .any(|finding| finding.4.contains("SECURITY.md")),
+        "{remote:#?}"
+    );
+}
+
+/// Scans the fixture `missing-security-tooling` as the remote input `fixture/missing-security-tooling` with a
+/// token, through the fake API at `api`.
+fn remote_findings(api: &str) -> Reported {
+    let mut remote = bin();
+    remote
+        .args(["--persona", "auditor", "--fail-on", "none"])
+        .args(["--gh-hostname", api, "--gh-token", TOKEN])
+        .arg("fixture/missing-security-tooling");
+    let prefix = format!("fixture/missing-security-tooling@{COMMIT}:");
+    reported(remote, &prefix, &prefix)
 }
 
 #[test]
