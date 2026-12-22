@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use yaml_serde::Value;
 use yamlpath::Route;
 
-use super::{Finding, Options, Rule, common};
+use super::common::{Job, Step};
+use super::{Finding, Options, Rule, common, shell};
 use crate::policy::{Persona, Severity};
 use crate::tree::Tree;
 use crate::workflow::Workflow;
@@ -28,7 +29,7 @@ pub const COOLDOWN: Rule = Rule {
 // secure-repo checks (Dependabot, CodeQL, dependency review, OpenSSF Scorecard).
 pub const TOOLING: Rule = Rule {
     id: "missing-security-tooling",
-    summary: "Repositories should run dependency updates, CodeQL, dependency review, and OpenSSF Scorecard.",
+    summary: "Repositories should run dependency updates, CodeQL, dependency review, OpenSSF Scorecard, a secret scanner, and a workflow scanner.",
     tag: "missing-security-tooling",
     severity: Severity::Note,
     persona: Persona::Auditor,
@@ -229,26 +230,268 @@ const UPDATE_CONFIGS: &[&str] = &[
     ".renovaterc.json5",
 ];
 
-/// CodeQL is its `analyze` action, as in OpenSSF Scorecard's SAST check; `upload-sarif` also
-/// uploads the results of other tools:
-/// https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/checks/raw/sast.go#L58
-const SCANNERS: &[(&str, &str)] = &[
-    ("CodeQL", "github/codeql-action/analyze"),
-    ("dependency review", "actions/dependency-review-action"),
-    ("OpenSSF Scorecard", "ossf/scorecard-action"),
+// A `uses:` line of a job or step counts for every scanner, matched without case and with the exact owner and name.
+// A scanner with a CLI also counts a `run` step that starts it, read through `shell.rs`.
+
+/// A `uses:` action that runs a scanner. `switches` are Super-Linter's variables: the action does not run the scanner
+/// when every one of them is set to `false` in the `env` of the step, its job, or the workflow.
+struct Action {
+    name: &'static str,
+    switches: &'static [&'static str],
+}
+
+impl Action {
+    const fn plain(name: &'static str) -> Self {
+        Self {
+            name,
+            switches: &[],
+        }
+    }
+
+    fn switched_off(&self, workflow: &Workflow, job: &Job, step: &Step) -> bool {
+        let scopes = [step.value, job.value, &workflow.value];
+        let off = |switch: &str| {
+            scopes
+                .iter()
+                .find_map(|scope| scope.get("env")?.get(switch))
+                .is_some_and(|value| {
+                    matches!(value, Value::Bool(false))
+                        || value
+                            .as_str()
+                            .is_some_and(|text| text.trim().eq_ignore_ascii_case("false"))
+                })
+        };
+        !self.switches.is_empty() && self.switches.iter().all(|switch| off(switch))
+    }
+}
+
+/// A scanner that a workflow must run. `clis` are the programs a `run` step can start, each with the subcommands
+/// that scan; an empty list accepts any invocation.
+struct Scanner {
+    what: &'static str,
+    actions: &'static [Action],
+    clis: &'static [(&'static str, &'static [&'static str])],
+    /// GitHub's own secret scanning, when the API reports it enabled, also counts.
+    github_secrets: bool,
+    /// Reported only in a repository that has workflows, so a repository without any keeps its notes.
+    needs_workflows: bool,
+}
+
+impl Scanner {
+    fn runs(&self, workflow: &Workflow, job: &Job, step: &Step) -> bool {
+        self.actions.iter().any(|action| {
+            step.uses_action(action.name) && !action.switched_off(workflow, job, step)
+        }) || self
+            .clis
+            .iter()
+            .any(|(program, subcommands)| cli_runs(step, program, subcommands))
+    }
+}
+
+// CodeQL is its `analyze` action, as in OpenSSF Scorecard's SAST check; `upload-sarif` also uploads the results of other
+// tools https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/checks/raw/sast.go#L58
+//
+// Secret scanners: gitleaks/gitleaks-action https://github.com/gitleaks/gitleaks-action/blob/bcfb9cce635345aac9996cedc19b2de8e01b894f/README.md#L40
+// and trufflesecurity/trufflehog https://github.com/trufflesecurity/trufflehog/blob/385835b6f32f402592a6093a1bee8c8982784562/README.md#L755.
+// Their CLIs: `gitleaks git` and `gitleaks dir` https://github.com/gitleaks/gitleaks/blob/5f6ec56cfa6f8c67648d863582c7ae2f206d5c1c/README.md#L179
+// (`dir`, with its aliases, at #L184), and `trufflehog git`, `github`, and `filesystem`
+// https://github.com/trufflesecurity/trufflehog/blob/385835b6f32f402592a6093a1bee8c8982784562/README.md#L188
+// (also #L212 and #L265). Super-Linter runs GitLeaks unless `VALIDATE_GITLEAKS` is `false`, and its actions
+// and zizmor unless `VALIDATE_GITHUB_ACTIONS` and `VALIDATE_GITHUB_ACTIONS_ZIZMOR` are, since each defaults to `true`:
+// https://github.com/super-linter/super-linter/blob/1852d65d9b4e8a34bf7f290522253b84def5898e/README.md#L190 and the
+// variable table at #L429-L431. MegaLinter is not listed: its README names trufflehog among the scanners it runs
+// (https://github.com/oxsecurity/megalinter/blob/14c4af253492a3b235432b666e241ac7fd949b6b/README.md#L91), but not
+// when they run by default, and that depends on its flavor and config file.
+//
+// Workflow scanners: zizmorcore/zizmor-action https://github.com/zizmorcore/zizmor-action/blob/3fad594c7b9a736b2a222eb753c7167a64c6b04b/README.md#L98,
+// raven-actions/actionlint https://github.com/raven-actions/actionlint/blob/b2c081142d48083ced1b35912160cab58b91b816/README.md#L36,
+// and this repository's own Action, `reset-ufc/crosgha`, whose name is in
+// https://github.com/reset-ufc/crosgha/blob/162d1023c7b0d60ce7258f78c38481e4dc7e2b2a/action.yml#L1.
+// Their CLIs: `zizmor` https://github.com/zizmorcore/zizmor/blob/cb7d0e4035c43ead75fef24cd84e40cf7c92422f/docs/quickstart.md#L30,
+// `actionlint` (with no argument it checks `.github/workflows`) https://github.com/rhysd/actionlint/blob/011a6d15e749bb3f2d771eed9c7aa0e7e3e10ee7/docs/usage.md#L8,
+// and `crosgha` https://github.com/reset-ufc/crosgha/blob/162d1023c7b0d60ce7258f78c38481e4dc7e2b2a/README.md#L33.
+const SCANNERS: &[Scanner] = &[
+    Scanner {
+        what: "CodeQL workflow",
+        actions: &[Action::plain("github/codeql-action/analyze")],
+        clis: &[],
+        github_secrets: false,
+        needs_workflows: false,
+    },
+    Scanner {
+        what: "dependency review workflow",
+        actions: &[Action::plain("actions/dependency-review-action")],
+        clis: &[],
+        github_secrets: false,
+        needs_workflows: false,
+    },
+    Scanner {
+        what: "OpenSSF Scorecard workflow",
+        actions: &[Action::plain("ossf/scorecard-action")],
+        clis: &[],
+        github_secrets: false,
+        needs_workflows: false,
+    },
+    Scanner {
+        what: "secret scanner workflow",
+        actions: &[
+            Action::plain("gitleaks/gitleaks-action"),
+            Action::plain("trufflesecurity/trufflehog"),
+            Action {
+                name: "super-linter/super-linter",
+                switches: &["VALIDATE_GITLEAKS"],
+            },
+        ],
+        clis: &[
+            ("gitleaks", &["git", "dir"]),
+            ("trufflehog", &["git", "github", "filesystem"]),
+        ],
+        github_secrets: true,
+        needs_workflows: true,
+    },
+    Scanner {
+        what: "GitHub Actions scanner workflow",
+        actions: &[
+            Action::plain("zizmorcore/zizmor-action"),
+            Action::plain("raven-actions/actionlint"),
+            Action::plain("reset-ufc/crosgha"),
+            Action {
+                name: "super-linter/super-linter",
+                switches: &["VALIDATE_GITHUB_ACTIONS", "VALIDATE_GITHUB_ACTIONS_ZIZMOR"],
+            },
+        ],
+        clis: &[("zizmor", &[]), ("actionlint", &[]), ("crosgha", &[])],
+        github_secrets: false,
+        needs_workflows: true,
+    },
 ];
 
-pub fn tooling(
-    tree: &dyn Tree,
-    _honor_ignores: bool,
-    _options: Options,
-) -> Result<Vec<Located>, String> {
-    let mut unused = SCANNERS.to_vec();
-    let names = tree.files(".github/workflows")?;
-    let yaml = names
+/// The indexes of the CodeQL and dependency review entries of `SCANNERS`.
+const CODEQL: usize = 0;
+const REVIEW: usize = 1;
+
+// dependency-review-action's inputs that set its license policy; `config-file` holds the same lists, which this rule
+// does not read, so it counts too (https://github.com/actions/dependency-review-action/blob/d97f3e68362906bfaac5f3aae155655d0ee17f4b/README.md#L119).
+const LICENSE_INPUTS: &[&str] = &["allow-licenses", "deny-licenses", "config-file"];
+
+/// Whether `text`, a lowercase workflow, names a scanner or CodeQL's `init` action, so that the file is parsed.
+fn mentions(text: &str) -> bool {
+    SCANNERS
         .iter()
-        .filter(|name| name.ends_with(".yml") || name.ends_with(".yaml"));
-    for name in yaml {
+        .flat_map(|scanner| {
+            scanner
+                .actions
+                .iter()
+                .map(|action| action.name)
+                .chain(scanner.clis.iter().map(|(program, _)| *program))
+        })
+        .chain(["github/codeql-action/init"])
+        .any(|needle| text.contains(needle))
+}
+
+/// Whether a `run` step of `step` starts `program` with one of `subcommands` as its first operand.
+// ponytail: `zizmor --version` counts too. The upgrade is a list of scanning operands for each CLI.
+fn cli_runs(step: &Step, program: &str, subcommands: &[&str]) -> bool {
+    let Some(script) = step.run() else {
+        return false;
+    };
+    shell::commands(script).iter().any(|command| {
+        shell::program(&command.words).is_some_and(|invoked| {
+            invoked.name == program
+                && (subcommands.is_empty()
+                    || invoked
+                        .args
+                        .iter()
+                        .find(|arg| !arg.starts_with('-'))
+                        .is_some_and(|arg| subcommands.contains(arg)))
+        })
+    })
+}
+
+/// Whether `step` sets the `with` input `key` to a value; an expression counts, since the file does not resolve it.
+fn has_value(step: &Step, key: &str) -> bool {
+    step.input(key).is_some_and(|value| match value.as_str() {
+        Some(text) => !text.trim().is_empty(),
+        None => !value.is_null(),
+    })
+}
+
+/// Whether a CodeQL `init` step covers workflows. It does when its `languages` names `actions`, and also when the file
+/// does not show the languages: without the input CodeQL detects them, and it can detect Actions
+/// (https://github.com/github/docs/blob/c31498743de93403add24bf4f5ffcfe7812433c4/content/code-security/reference/code-scanning/workflow-configuration-options.md#L207).
+/// The `actions` identifier: https://github.com/github/docs/blob/c31498743de93403add24bf4f5ffcfe7812433c4/data/reusables/code-scanning/codeql-language-identifiers-table.md#L6.
+fn codeql_covers(job: &Job, step: &Step) -> bool {
+    let Some(input) = step.input_str("languages") else {
+        return true;
+    };
+    codeql_languages(job, input).is_none_or(|names| {
+        names
+            .iter()
+            .any(|name| name.eq_ignore_ascii_case("actions"))
+    })
+}
+
+/// The languages that a `languages` input names, or `None` when the file does not resolve them. A `${{ matrix.<key> }}`
+/// names the values of the job's matrix.
+fn codeql_languages(job: &Job, input: &str) -> Option<Vec<String>> {
+    let text = input.trim();
+    if let Some(key) = text
+        .strip_prefix("${{")
+        .and_then(|rest| rest.strip_suffix("}}"))
+        .and_then(|expression| expression.trim().strip_prefix("matrix."))
+    {
+        return matrix_values(job, key.trim());
+    }
+    if text.contains("${{") {
+        return None;
+    }
+    Some(
+        text.split(|c: char| c == ',' || c.is_whitespace())
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+            .collect(),
+    )
+}
+
+/// The values of `matrix.<key>` in the job's `strategy.matrix` and its `include` entries. `None` when the file lists
+/// none, or one of them is an expression.
+fn matrix_values(job: &Job, key: &str) -> Option<Vec<String>> {
+    let matrix = job.value.get("strategy")?.get("matrix")?;
+    let mut values: Vec<&str> = Vec::new();
+    if let Some(listed) = matrix.get(key) {
+        values.extend(
+            listed
+                .as_sequence()?
+                .iter()
+                .map(Value::as_str)
+                .collect::<Option<Vec<&str>>>()?,
+        );
+    }
+    for entry in matrix
+        .get("include")
+        .and_then(Value::as_sequence)
+        .into_iter()
+        .flatten()
+    {
+        if let Some(value) = entry.get(key) {
+            values.push(value.as_str()?);
+        }
+    }
+    (!values.is_empty() && values.iter().all(|value| !value.contains("${{")))
+        .then(|| values.into_iter().map(str::to_owned).collect())
+}
+
+pub fn tooling(tree: &dyn Tree, secret_scanning: bool) -> Result<Vec<Located>, String> {
+    let names = tree.files(".github/workflows")?;
+    let yaml: Vec<&String> = names
+        .iter()
+        .filter(|name| name.ends_with(".yml") || name.ends_with(".yaml"))
+        .collect();
+    let mut found = vec![false; SCANNERS.len()];
+    // One entry per CodeQL `init` step: whether it covers workflows, or the file does not show that.
+    let mut codeql = Vec::new();
+    let mut licensed = false;
+    for name in &yaml {
         // A workflow that cannot be read is already an error of the scan, which exits 2.
         let source = tree
             .read(&format!(".github/workflows/{name}"))
@@ -256,16 +499,24 @@ pub fn tooling(
             .flatten()
             .unwrap_or_default();
         // Parsing is the slow part, so only a file that names a scanner is parsed.
-        let text = source.to_ascii_lowercase();
-        if !unused.iter().any(|(_, action)| text.contains(action)) {
+        if !mentions(&source.to_ascii_lowercase()) {
             continue;
         }
         let Ok(workflow) = Workflow::parse_yaml(source) else {
             continue;
         };
-        let jobs = common::jobs(&workflow);
-        let steps: Vec<_> = jobs.iter().flat_map(common::steps).collect();
-        unused.retain(|(_, action)| !steps.iter().any(|step| step.uses_action(action)));
+        for job in common::jobs(&workflow) {
+            for step in common::steps(&job) {
+                for (scanner, hit) in SCANNERS.iter().zip(&mut found) {
+                    *hit |= scanner.runs(&workflow, &job, &step);
+                }
+                if step.uses_action("github/codeql-action/init") {
+                    codeql.push(codeql_covers(&job, &step));
+                }
+                licensed |= step.uses_action("actions/dependency-review-action")
+                    && LICENSE_INPUTS.iter().any(|key| has_value(&step, key));
+            }
+        }
     }
     let mut missing = Vec::new();
     let mut updated = false;
@@ -276,18 +527,38 @@ pub fn tooling(
         }
     }
     if !updated {
-        missing.push("automated dependency updates (Dependabot or Renovate)".to_owned());
+        missing.push(
+            "repository has no automated dependency updates (Dependabot or Renovate)".to_owned(),
+        );
     }
-    missing.extend(unused.iter().map(|(name, _)| format!("{name} workflow")));
+    for (scanner, hit) in SCANNERS.iter().zip(&found) {
+        let accepted = *hit
+            || (scanner.github_secrets && secret_scanning)
+            || (scanner.needs_workflows && yaml.is_empty());
+        if !accepted {
+            missing.push(format!("repository has no {}", scanner.what));
+        }
+    }
+    // A missing dependency review or CodeQL step is reported above, so these only name a step that is there.
+    if found[REVIEW] && !licensed {
+        missing.push(
+            "repository's dependency review has no license check (allow-licenses, deny-licenses, or config-file)"
+                .to_owned(),
+        );
+    }
+    if found[CODEQL] && !codeql.is_empty() && !codeql.iter().any(|&covers| covers) {
+        missing
+            .push("repository's CodeQL does not analyze workflows (`actions` language)".to_owned());
+    }
     Ok(missing
         .into_iter()
-        .map(|what| Located {
+        .map(|message| Located {
             path: tree.path(".github"),
             place: Place::Repository { anchor: None },
             finding: Finding {
                 rule: &TOOLING,
                 severity: TOOLING.severity,
-                message: format!("repository has no {what}"),
+                message,
                 location: "repository".to_owned(),
                 line: 1,
                 column: 1,

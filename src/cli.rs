@@ -418,7 +418,8 @@ fn scan_remote(
     });
     errors.extend(followed.errors);
     let mut repository = if tree.entry(".github")? == Some(Entry::Directory) {
-        rules::detect_repository(&tree, &settings, &runs)?
+        let secret = secret_scanning(rules::detect_secret_scanning(slug, &settings), &mut errors);
+        rules::detect_repository(&tree, &settings, &runs, secret)?
     } else {
         Vec::new()
     };
@@ -473,6 +474,22 @@ fn inspect_remote(
         found.add(tree.path(path), None, 0, inspected);
     }
     called
+}
+
+/// Whether GitHub's secret scanning is enabled, which `missing-security-tooling` accepts in place of a workflow. A
+/// read the token may not make is unknown and says nothing, so the offline result stands; any other failure makes
+/// the scan incomplete, as for `repo-org-settings`.
+fn secret_scanning(checked: Result<bool, ApiError>, errors: &mut Vec<RunError>) -> bool {
+    match checked {
+        Ok(enabled) => enabled,
+        Err(error) if error.denied() => false,
+        Err(error) => {
+            let message = format!("secret scanning was not read: {error}");
+            report::warning(format_args!("{message}; the scan is incomplete"));
+            errors.push(RunError::Skipped(message));
+            false
+        }
+    }
 }
 
 /// Adds the findings of `repo-org-settings`, or says why it was skipped. Reading Actions settings
@@ -655,6 +672,11 @@ fn scan(args: &Args, paths: &[PathBuf], follower: Option<&GitHub>) -> Result<Sca
             )
         })
         .collect();
+    // Only `--repository` names the repository of local inputs, as for `repo-org-settings`.
+    let secret = match &args.repository {
+        Some(name) => secret_scanning(rules::detect_secret_scanning(name, &settings), &mut errors),
+        None => false,
+    };
     let mut repository = per_config(
         &github_dirs,
         &mut configs,
@@ -662,7 +684,7 @@ fn scan(args: &Args, paths: &[PathBuf], follower: Option<&GitHub>) -> Result<Sca
         |dirs, settings| {
             engine::parallel_map(dirs, |github| {
                 let root = github.parent().unwrap_or(Path::new("")).to_path_buf();
-                rules::detect_repository(&LocalTree::new(root, &parsed), settings, &runs)
+                rules::detect_repository(&LocalTree::new(root, &parsed), settings, &runs, secret)
             })
         },
     );

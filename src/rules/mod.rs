@@ -462,10 +462,7 @@ const ONLINE: &[(&Rule, OnlineDetect, Reads)] = &[
 const OFFLINE: &[(&Rule, Detect, Reads)] =
     &[(&online::ARCHIVED, online::archived_offline, Reads::Steps)];
 
-const REPOSITORY: &[(&Rule, RepositoryDetect)] = &[
-    (&repository::COOLDOWN, repository::cooldown),
-    (&repository::TOOLING, repository::tooling),
-];
+const REPOSITORY: &[(&Rule, RepositoryDetect)] = &[(&repository::COOLDOWN, repository::cooldown)];
 
 /// Checks that state github.com facts (retired hosted-runner images, service shutdowns, the
 /// runner's Node.js) and are skipped for another `--gh-hostname`. `removed-feature` keeps its
@@ -501,6 +498,7 @@ pub fn all() -> impl Iterator<Item = (&'static Rule, &'static str)> {
     files
         .chain(ONLINE.iter().map(|(rule, ..)| (*rule, "online")))
         .chain(REPOSITORY.iter().map(|(rule, _)| (*rule, "repository")))
+        .chain([(&repository::TOOLING, "repository")])
         .chain([(&online::SETTINGS, "repository")])
         .chain([(&repository::WORKFLOW_RUN_CHAIN, "repository")])
         .filter(move |(rule, _)| {
@@ -574,12 +572,25 @@ pub fn detect_settings(
     }
 }
 
+/// Whether GitHub's secret scanning is enabled for `repository`, as the API reports it. Without a token the
+/// answer is unknown, so `false`.
+pub fn detect_secret_scanning(
+    repository: &str,
+    settings: &Settings,
+) -> Result<bool, crate::github::ApiError> {
+    match &settings.github {
+        Some(github) => online::secret_scanning(github, repository),
+        None => Ok(false),
+    }
+}
+
 /// Repository-level rules for `tree`, a repository with a `.github` directory. `runs` holds the chain
-/// facts of the workflows the scan parsed.
+/// facts of the workflows the scan parsed, and `secret_scanning` whether GitHub's secret scanning is enabled.
 pub fn detect_repository(
     tree: &dyn Tree,
     settings: &Settings,
     runs: &RunNodes,
+    secret_scanning: bool,
 ) -> Result<Vec<Located>, String> {
     let mut found = Vec::new();
     for (rule, detect) in REPOSITORY {
@@ -590,6 +601,9 @@ pub fn detect_repository(
                 settings.config.options(rule),
             )?);
         }
+    }
+    if enabled(&repository::TOOLING, settings) {
+        found.extend(repository::tooling(tree, secret_scanning)?);
     }
     if enabled(&repository::WORKFLOW_RUN_CHAIN, settings) {
         found.extend(repository::workflow_run_chains(

@@ -4,8 +4,8 @@ Which recommendation of a published standard each rule checks. Read it to see wh
 does not. GitHub's own documentation is mapped in [What GitHub's documentation asks](github-guidance.md).
 
 Only recommendations that a workflow, an action, or a file of the repository can show are listed. The standards also
-cover people, processes, and platform settings, which crosgha cannot see. Of the 96 rows below, 4 are covered, 61 are
-covered partly (the text in parentheses is the limit), and 31 are not checked. Links open the line of the standard at
+cover people, processes, and platform settings, which crosgha cannot see. Of the 96 rows below, 4 are covered, 64 are
+covered partly (the text in parentheses is the limit), and 28 are not checked. Links open the line of the standard at
 the version read on 3 December 2026; CIS controls are cited by number.
 
 Covered means that a rule looks for what the standard asks. A rule recognizes the forms described under its
@@ -38,7 +38,7 @@ whatever it checks, and a scanner counts whatever its settings are. Rules that q
 | Control | Recommendation | crosgha |
 |---|---|---|
 | [line 50](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L50) | Make the default `GITHUB_TOKEN` read-only in the repository settings. | [`repo-org-settings`](rule-examples.md#repo-org-settings) (needs a token with Administration read access) |
-| [line 32](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L32) | Scan the workflows with CodeQL. | [`missing-security-tooling`](rule-examples.md#missing-security-tooling) (only looks for a `github/codeql-action/analyze` step, not for `language: actions`) |
+| [line 32](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L32) | Scan the workflows with CodeQL. | [`missing-security-tooling`](rule-examples.md#missing-security-tooling) (a `github/codeql-action/analyze` step, and an `init` step whose `languages` names `actions`; CodeQL's default setup is not seen) |
 | [line 56](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L56) | Monitor and restrict egress from GitHub-hosted runners. | [`runtime-monitoring`](rule-examples.md#runtime-monitoring) (requires harden-runner; reports `egress-policy: audit` on Linux runners, which restricts nothing) |
 | [line 62](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L62) | Do not use self-hosted runners in public repositories. | [`self-hosted-runner`](rule-examples.md#self-hosted-runner) (only workflows with triggers an outsider can start) |
 | [line 95](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L95) | Turn caching off in release and publishing workflows. | [`cache-poisoning`](rule-examples.md#cache-poisoning) (the release builds the rule recognizes) |
@@ -63,7 +63,7 @@ whatever it checks, and a scanner counts whatever its settings are. Rules that q
 | [line 204](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L204) | Prefer environment-level secrets. | not decidable from the files: the workflow does not show whether `secrets.NAME` is a repository or an environment secret |
 | [line 209](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L209) | Pass a reusable workflow only the secrets it needs. | [`secrets-inherit`](rule-examples.md#secrets-inherit) (reports `secrets: inherit`, not unneeded secrets) |
 | [line 214](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L214) | Mask sensitive values that are not secrets. | not decidable from the files: a sensitive value that is not a secret is not visible in the text, and a value computed at run time is unknown |
-| [line 219](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L219) | Scan for secrets in pre-commit and in pull requests. | not checked: no rule looks for a secret scanner |
+| [line 219](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L219) | Scan for secrets in pre-commit and in pull requests. | covered partly: [`missing-security-tooling`](rule-examples.md#missing-security-tooling) (a secret scanner's `uses:` or CLI step, or GitHub's secret scanning as the API reports it; pre-commit and pull request scans are not seen) |
 | [line 227](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L227) | Set `persist-credentials: false` on checkout. | [`persist-credentials`](rule-examples.md#persist-credentials) |
 
 ## OWASP CI/CD Security Cheat Sheet
@@ -122,7 +122,7 @@ whatever it checks, and a scanner counts whatever its settings are. Rules that q
 |---|---|---|
 | [ING-3](https://github.com/ossf/s2c2f/blob/d0f0a7fbbc6cc6cb6a248cbc9e98c3d8cf3b189a/specification/framework.md?plain=1#L312) | Block known malicious components with a deny list. | [`forbidden-action`](rule-examples.md#forbidden-action) (actions only) |
 | [SCA-1](https://github.com/ossf/s2c2f/blob/d0f0a7fbbc6cc6cb6a248cbc9e98c3d8cf3b189a/specification/framework.md?plain=1#L314) | Scan components for known vulnerabilities. | [`known-vulnerable-action`](rule-examples.md#known-vulnerable-action) (actions only) |
-| [SCA-2](https://github.com/ossf/s2c2f/blob/d0f0a7fbbc6cc6cb6a248cbc9e98c3d8cf3b189a/specification/framework.md?plain=1#L315) | Scan components for licenses. | not checked: no rule looks for a license scanner |
+| [SCA-2](https://github.com/ossf/s2c2f/blob/d0f0a7fbbc6cc6cb6a248cbc9e98c3d8cf3b189a/specification/framework.md?plain=1#L315) | Scan components for licenses. | covered partly: [`missing-security-tooling`](rule-examples.md#missing-security-tooling) (a dependency review step with `allow-licenses`, `deny-licenses`, or `config-file`; the config file is not read) |
 | [SCA-3](https://github.com/ossf/s2c2f/blob/d0f0a7fbbc6cc6cb6a248cbc9e98c3d8cf3b189a/specification/framework.md?plain=1#L316) | Do not depend on end-of-life software. | [`archived-action`](rule-examples.md#archived-action), [`retired-runtime`](rule-examples.md#retired-runtime) (actions and their runtimes) |
 | [UPD-2](https://github.com/ossf/s2c2f/blob/d0f0a7fbbc6cc6cb6a248cbc9e98c3d8cf3b189a/specification/framework.md?plain=1#L322) | Enable automated updates. | [`missing-security-tooling`](rule-examples.md#missing-security-tooling) (only looks for a Dependabot or Renovate file) |
 | [AUD-1](https://github.com/ossf/s2c2f/blob/d0f0a7fbbc6cc6cb6a248cbc9e98c3d8cf3b189a/specification/framework.md?plain=1#L324) | Trace a component back to its repository. | [`impostor-commit`](rule-examples.md#impostor-commit) (actions pinned by SHA) |
@@ -139,7 +139,7 @@ Numbers refer to the [guide's PDF](https://github.com/aquasecurity/chain-bench/b
 | 1.2.1 | Keep a `SECURITY.md` in public repositories. | not checked: no rule checks for one |
 | 2.2.5 | Enforce runtime security on build workers. | [`runtime-monitoring`](rule-examples.md#runtime-monitoring) (harden-runner only; reports `egress-policy: audit` on Linux runners) |
 | 2.3.5 | Minimize who can trigger a build. | [`dangerous-trigger`](rule-examples.md#dangerous-trigger) (the two privileged triggers) |
-| 2.3.6 | Scan pipelines for misconfigurations. | not checked: no rule looks for a workflow scanner; crosgha is one |
+| 2.3.6 | Scan pipelines for misconfigurations. | covered partly: [`missing-security-tooling`](rule-examples.md#missing-security-tooling) (a workflow scanner step: zizmor, actionlint, crosgha, or Super-Linter; other scanners are not listed) |
 | 2.3.7 | Scan pipelines for vulnerabilities. | [`known-vulnerable-action`](rule-examples.md#known-vulnerable-action) (referenced actions only) |
 | 2.3.8 | Scan pipeline files for sensitive data. | [`hardcoded-credentials`](rule-examples.md#hardcoded-credentials) (token formats and container passwords) |
 | 2.4.1 | Sign release artifacts. | [`unsigned-release`](rule-examples.md#unsigned-release) |

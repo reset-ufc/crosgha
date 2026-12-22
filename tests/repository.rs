@@ -38,20 +38,27 @@ fn missing_release_cooldown_and_missing_security_tooling_check_the_repository() 
     assert_eq!(cooldown.len(), 2, "{insecure}");
     assert!(cooldown[0].1.contains("dependabot.yml:9:"), "{insecure}");
     assert!(cooldown[1].1.contains("dependabot.yml:13:"), "{insecure}");
+    // CodeQL and dependency review run, but the language list leaves workflows out and the review checks no
+    // license. Super-Linter runs the workflow linters while its GitLeaks is switched off.
     let tooling = diagnostics(&insecure, "missing-security-tooling");
-    assert_eq!(tooling.len(), 3, "{insecure}");
-    for tool in ["CodeQL", "dependency review", "OpenSSF Scorecard"] {
+    assert_eq!(tooling.len(), 4, "{insecure}");
+    for tool in [
+        "OpenSSF Scorecard",
+        "secret scanner",
+        "license check",
+        "does not analyze workflows",
+    ] {
         assert!(
             tooling.iter().any(|(header, _)| header.contains(tool)),
             "{tool}: {insecure}"
         );
     }
 
-    // Comments, scripts, and another tool's SARIF upload name the scanners without running them.
+    // Comments, scripts, a `--version` run, and another tool's SARIF upload name the scanners without running them.
     // Renovate reads `.renovaterc.json5`, so updates are automated.
     let mentioned = scan("mentioned-tooling");
     let tooling = diagnostics(&mentioned, "missing-security-tooling");
-    assert_eq!(tooling.len(), 3, "{mentioned}");
+    assert_eq!(tooling.len(), 5, "{mentioned}");
     assert!(
         !mentioned.contains("automated dependency updates"),
         "{mentioned}"
@@ -600,6 +607,31 @@ fn a_remote_repository_checks_its_own_actions_settings() {
             .any(|path| path.contains("example/project")),
         "GITHUB_REPOSITORY was read for a remote input"
     );
+}
+
+/// An enabled GitHub secret scanning replaces the secret scanner note. A disabled one, and a response without the
+/// `security_and_analysis` block that a token without admin access gets, keep it.
+#[test]
+fn github_secret_scanning_stands_in_for_a_secret_scanner_workflow() {
+    let (api, _) = github_api(Api::default());
+    let repository = fixture("repos/insecure");
+    let secret_notes = |name: &str| {
+        let mut command = bin();
+        command
+            .args(["--persona", "auditor", "--fail-on", "none"])
+            .args(["--gh-hostname", &api, "--gh-token", TOKEN])
+            .args(["--repository", name])
+            .arg(&repository);
+        let scanned = reported(command, &repository.display().to_string(), "/insecure/");
+        scanned
+            .findings
+            .iter()
+            .filter(|finding| finding.4.contains("secret scanner"))
+            .count()
+    };
+    assert_eq!(secret_notes("example/secret-on"), 0);
+    assert_eq!(secret_notes("example/secret-off"), 1);
+    assert_eq!(secret_notes("example/no-block"), 1);
 }
 
 /// GitHub truncates a recursive tree over 100,000 entries or 7 MB. The scan then lists, one

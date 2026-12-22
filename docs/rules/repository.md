@@ -6,28 +6,78 @@ workflows, how its Actions settings are configured, from the GitHub API, and how
 
 ## `missing-security-tooling`
 
-Repositories should run dependency updates, CodeQL, dependency review, and OpenSSF Scorecard.
+Repositories should run dependency updates, CodeQL, dependency review, OpenSSF Scorecard, a secret scanner, and a
+workflow scanner.
 
 | Severity | Persona | Scope | Fix | Equivalent in |
 |---|---|---|---|---|
 | note | auditor | repository | none | none |
 
-**What it reports.** Four separate findings, one per missing piece. The first is reported when no update config exists:
+**What it reports.** One note per missing piece. The first is reported when no update config exists:
 `.github/dependabot.yml` or `.yaml`, `.renovaterc`, or a `renovate.json`, `.github/renovate.json`, or `.renovaterc.json`
-(also with the extensions `.jsonc` and `.json5`). The other three are reported when no step of the
-`.github/workflows/*.yml` and `*.yaml` files uses `github/codeql-action/analyze`, `actions/dependency-review-action`, or
-`ossf/scorecard-action`. The names are read without case. A step that calls one of them through another action or a
-reusable workflow is not recognized, and neither is CodeQL's default setup, which has no workflow file. What an update
-config or a scanner step is set to do is not read. Apart from the update configs, it reads nothing outside
-`.github/workflows`, and inline ignore comments and the config `ignore` entries do not apply to it, because its findings
-apply to the whole repository. Disable it with `rules.missing-security-tooling.disable`
-([configuration](../configuration.md#config-file)).
+(also with the extensions `.jsonc` and `.json5`). The other notes read the `.github/workflows/*.yml` and `*.yaml` files:
+
+- no step runs CodeQL, dependency review, or OpenSSF Scorecard;
+- no step runs a secret scanner, and GitHub's secret scanning is not enabled (see below);
+- no step runs a workflow scanner;
+- a dependency review step is there, but it sets no license input (see below);
+- a CodeQL `init` step is there, but its `languages` names no `actions` (see below).
+
+The last three notes are reported only in a repository with workflows. A repository with no workflow file gets the first
+four notes it gets today, and the secret and workflow scanner notes are not added to them.
+
+A step runs a scanner when its `uses:` names one of the actions below, matched without case and with the exact owner and
+name, or when a `run` step starts one of the CLIs below. A comment, an `echo`, or a `--version` run does not count.
+
+| Scanner | `uses:` actions | `run` step starts |
+|---|---|---|
+| CodeQL | `github/codeql-action/analyze` | none |
+| Dependency review | `actions/dependency-review-action` | none |
+| OpenSSF Scorecard | `ossf/scorecard-action` | none |
+| Secret scanner | `gitleaks/gitleaks-action`, `trufflesecurity/trufflehog`, `super-linter/super-linter` (unless its `VALIDATE_GITLEAKS` is `false`) | `gitleaks git` or `gitleaks dir`; `trufflehog git`, `github`, or `filesystem` |
+| Workflow scanner | `zizmorcore/zizmor-action`, `raven-actions/actionlint`, `reset-ufc/crosgha` (crosgha's own Action), `super-linter/super-linter` (unless both `VALIDATE_GITHUB_ACTIONS` and `VALIDATE_GITHUB_ACTIONS_ZIZMOR` are `false`) | `zizmor`, `actionlint`, or `crosgha`, with any arguments |
+
+The sources of the lists are the READMEs and CLI pages of each tool, read at these commits:
+[gitleaks-action](https://github.com/gitleaks/gitleaks-action/blob/bcfb9cce635345aac9996cedc19b2de8e01b894f/README.md#L40),
+[trufflehog](https://github.com/trufflesecurity/trufflehog/blob/385835b6f32f402592a6093a1bee8c8982784562/README.md#L755),
+[gitleaks CLI](https://github.com/gitleaks/gitleaks/blob/5f6ec56cfa6f8c67648d863582c7ae2f206d5c1c/README.md#L179),
+[Super-Linter](https://github.com/super-linter/super-linter/blob/1852d65d9b4e8a34bf7f290522253b84def5898e/README.md#L429),
+[zizmor-action](https://github.com/zizmorcore/zizmor-action/blob/3fad594c7b9a736b2a222eb753c7167a64c6b04b/README.md#L98),
+[actionlint-action](https://github.com/raven-actions/actionlint/blob/b2c081142d48083ced1b35912160cab58b91b816/README.md#L36),
+[zizmor CLI](https://github.com/zizmorcore/zizmor/blob/cb7d0e4035c43ead75fef24cd84e40cf7c92422f/docs/quickstart.md#L30),
+[actionlint CLI](https://github.com/rhysd/actionlint/blob/011a6d15e749bb3f2d771eed9c7aa0e7e3e10ee7/docs/usage.md#L8), and
+[crosgha](https://github.com/reset-ufc/crosgha/blob/162d1023c7b0d60ce7258f78c38481e4dc7e2b2a/README.md#L33).
+
+MegaLinter is not listed. Its README names trufflehog among the scanners that secure a repository, but it runs them only
+as its flavor and its configuration enable them, and the workflow does not show that. Super-Linter is listed because its
+GitLeaks and workflow linters are on by default, so a `false` switch in the step's, the job's, or the workflow's `env`
+turns one off. Its `slim` image is a different action name, so it is not counted.
+
+**Secret scanning and license and CodeQL details.** GitHub's secret scanning counts when the API
+reports it enabled: `security_and_analysis.secret_scanning.status` of `GET /repos/{owner}/{repo}`
+is `enabled`. GitHub sends that block only to an admin or a security manager ([REST description, `Get a
+repository`](https://github.com/github/rest-api-description/blob/71ca417c7b4469e6f3a3ab376751ba48e3dd1985/descriptions/api.github.com/api.github.com.yaml#L53360)).
+The read runs for `--repository` and for remote inputs, and not with `--offline` or `--no-online-audits`. Without
+a token, or when the block is missing, the files alone decide. A local input needs `--repository` for the read,
+as `repo-org-settings` does.
+
+A dependency review step counts as a license scan when it sets `allow-licenses`, `deny-licenses`, or `config-file`
+to a value. The rule does not read the config file, so it accepts the input. A review step with none of them gets
+the note.
+
+A CodeQL `init` step covers workflows when its `languages` names `actions`, which is the identifier in [GitHub's
+table](https://github.com/github/docs/blob/c31498743de93403add24bf4f5ffcfe7812433c4/data/reusables/code-scanning/codeql-language-identifiers-table.md#L6).
+It also covers workflows when the file does not show the languages: without the input CodeQL detects them, and a
+`${{ matrix.language }}` or another expression that the file does not resolve is not read. The note is reported
+when the analyze step exists and every `init` step names languages without `actions`. CodeQL's default setup has
+no workflow file, so the rule reports it as a missing CodeQL workflow, as before.
 
 **Why it matters.** Fares et al. (arXiv [2601.14455](https://arxiv.org/abs/2601.14455), hardening gap FGB-05) and
-StepSecurity's secure-repo checks cover these controls
-([`src/rules/repository.rs`](https://github.com/reset-ufc/crosgha/blob/master/src/rules/repository.rs)). Each check
-catches a supply chain gap before merge: a vulnerable dependency, a code flaw, a new dependency added in a pull request,
-or weak repository security practices.
+StepSecurity's secure-repo checks cover the first four controls
+([`src/rules/repository.rs`](https://github.com/reset-ufc/crosgha/blob/master/src/rules/repository.rs)). The newer notes
+follow the rows of [standards.md](../standards.md) for OWASP line 219, S2C2F SCA-2, CIS 2.3.6, and OWASP line 32. A
+vulnerable dependency, a leaked secret, a license outside the policy, or a flaw in a workflow then has a scanner that
+runs before merge.
 
 **Example.** The fixture is a repository with one workflow and no update config:
 
@@ -53,33 +103,14 @@ jobs:
 Run on the fixture repository with `--offline --persona auditor`:
 
 ```text
-note[missing-security-tooling]: repository has no automated dependency updates (Dependabot or Renovate)
- --> ./.github:1:1
-  = at: repository
-  = help: Repositories should run dependency updates, CodeQL, dependency review, and OpenSSF Scorecard.
-
-note[missing-security-tooling]: repository has no CodeQL workflow
- --> ./.github:1:1
-  = at: repository
-  = help: Repositories should run dependency updates, CodeQL, dependency review, and OpenSSF Scorecard.
-
-note[missing-security-tooling]: repository has no dependency review workflow
- --> ./.github:1:1
-  = at: repository
-  = help: Repositories should run dependency updates, CodeQL, dependency review, and OpenSSF Scorecard.
-
-note[missing-security-tooling]: repository has no OpenSSF Scorecard workflow
- --> ./.github:1:1
-  = at: repository
-  = help: Repositories should run dependency updates, CodeQL, dependency review, and OpenSSF Scorecard.
-
-Checked 1 workflow file: 10 findings (10 notes).
+EXAMPLE_OUTPUT_PLACEHOLDER
 ```
 
 Every finding points at the repository as a whole, so the location is the `.github` directory, at line 1.
 
 Compliant: the [hardened fixture](https://github.com/reset-ufc/crosgha/tree/master/tests/fixtures/repos/hardened)
-holds an update config and one workflow that runs the three scanners:
+holds an update config and one workflow file with a job for each scanner, and reports no `missing-security-tooling`
+finding. Its workflow file also runs the CLIs by `run` step, and its `codeql` job reads the matrix:
 
 ```
 .github/
@@ -88,11 +119,11 @@ holds an update config and one workflow that runs the three scanners:
     └── security.yml
 ```
 
-That repository reports no `missing-security-tooling` finding.
-
-**How to fix.** Add `.github/dependabot.yml` with one `updates` entry per ecosystem, and a workflow that runs
-`github/codeql-action/init` and `github/codeql-action/analyze`, `actions/dependency-review-action` on pull requests, and
-`ossf/scorecard-action`. `--fix` does not rewrite this finding because it creates no files.
+**How to fix.** Add `.github/dependabot.yml` with one `updates` entry per ecosystem. Add a workflow that runs
+`github/codeql-action/init` and `github/codeql-action/analyze`, with `actions` in the `init` languages,
+`actions/dependency-review-action` with `allow-licenses` set, `ossf/scorecard-action`, a secret scanner such as
+`gitleaks/gitleaks-action`, and a workflow scanner such as `zizmorcore/zizmor-action`. `--fix` does not rewrite this
+finding because it creates no files.
 
 All fixtures for this rule: [examples](../rule-examples.md#missing-security-tooling).
 
