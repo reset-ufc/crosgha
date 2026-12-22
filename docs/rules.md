@@ -12,6 +12,7 @@ fixtures.
 | Rule | Taxonomy tag | Severity | Persona | Scope | Actions | Equivalent in | Config | Examples |
 |---|---|---|---|---|---|---|---|---|
 | `unpinned-package` | `unpinned-package` | warning | pedantic | workflow | steps | zizmor: `adhoc-packages`, `unpinned-tools` |  | [examples](rule-examples.md#unpinned-package) |
+| `unfrozen-install` | `unpinned-package` | warning | pedantic | workflow | steps |  |  | [examples](rule-examples.md#unfrozen-install) |
 | `unverified-remote-script` | `unverified-remote-script` | warning | regular | workflow | steps |  |  | [examples](rule-examples.md#unverified-remote-script) |
 | `typosquatted-action` | `typosquatting/impostor-commit` | error | regular | workflow | steps | zizmor: `typosquat-uses` |  | [examples](rule-examples.md#typosquatted-action) |
 | `script-injection` | `script-injection` | error | regular | workflow | steps | zizmor: `template-injection`; actionlint: `expression`; ghlint: `ShellScriptInjection`, `JSScriptInjection` |  | [examples](rule-examples.md#script-injection) |
