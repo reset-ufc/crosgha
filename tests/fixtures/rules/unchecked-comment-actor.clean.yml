@@ -6,6 +6,20 @@ on:
     branches: [main]
 permissions: {}
 jobs:
+  # Comment bots answer any commenter, so `issues`, `pull-requests`, and `discussions` writes do not count.
+  triage:
+    if: github.event.comment.body == '/triage'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      issues: write
+      pull-requests: write
+      discussions: write
+    steps:
+      - run: gh issue edit "${NUMBER}" --add-label triage
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.issue.number }}
   member-only:
     if: github.event.comment.author_association == 'MEMBER' && github.event.comment.body == '/deploy'
     runs-on: ubuntu-24.04
@@ -71,12 +85,65 @@ jobs:
       - run: make deploy
         env:
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  # The action refuses commenters without write access, and no bypass input is set.
+  claude-default:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: anthropics/claude-code-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          prompt: Review this comment
+  # The commenter's role, read through `env`, is a check the job can make.
+  env-role:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      ASSOC: ${{ github.event.comment.author_association }}
+    steps:
+      - run: test "$ASSOC" = MEMBER && make deploy
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  script-role:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/github-script@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          script: |
+            if (context.payload.comment.author_association !== 'MEMBER') core.setFailed('not a member');
+      - run: make deploy
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
   checked-by-gate:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     if: github.event.comment.author_association == 'OWNER'
     steps:
       - run: echo "gate"
+  # The gate is two jobs back, and a skipped gate skips every job after it.
+  middle:
+    needs: checked-by-gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: echo "middle"
+  transitive:
+    needs: middle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make publish
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
   publish:
     needs: checked-by-gate
     runs-on: ubuntu-24.04
@@ -90,6 +157,28 @@ jobs:
   # A job that names the event may not run for the comment, so it is not an outsider's job.
   push-only:
     if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make release
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  # The `workflow_dispatch` alternative cannot hold for a comment, so the actor check of the other holds.
+  dispatch-or-actor:
+    if: github.event_name == 'workflow_dispatch' || github.actor == 'tagbot'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make release
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  # Only `push` runs this job, so the comment cannot start it.
+  push-and-main:
+    if: github.event_name != 'issue_comment' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

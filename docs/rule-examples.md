@@ -919,17 +919,6 @@ on:
     types: [created]
 permissions: {}
 jobs:
-  triage: # expect: unchecked-comment-actor
-    if: github.event.comment.body == '/triage'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      issues: write
-    steps:
-      - run: gh issue edit "${NUMBER}" --add-label triage
-        env:
-          GH_TOKEN: ${{ github.token }}
-          NUMBER: ${{ github.event.issue.number }}
   deploy: # expect: unchecked-comment-actor
     if: github.event.comment.body == '/deploy'
     runs-on: ubuntu-24.04
@@ -973,6 +962,106 @@ jobs:
       id-token: write
     steps:
       - run: make agent
+  # `||` keeps a branch that runs for the comment, so the event does not exclude the job.
+  sync: # expect: unchecked-comment-actor
+    if: github.event_name != 'issue_comment' || contains(github.event.comment.body, '/sync')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: make sync
+        env:
+          SYNC_KEY: ${{ secrets.SYNC_KEY }}
+  # The `workflow_dispatch` alternative cannot hold for a comment, but the comment one checks nobody.
+  dispatch-or-body: # expect: unchecked-comment-actor
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.comment.body, '/release')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make release
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  # `!=` excludes one bot and lets every other person in.
+  inequality-only: # expect: unchecked-comment-actor
+    if: github.actor != 'dependabot[bot]' && contains(github.event.comment.body, '/deploy')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make deploy
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  # One alternative of `||` lets everyone through.
+  or-alternative: # expect: unchecked-comment-actor
+    if: github.actor == 'alice' || github.event.comment.body == '/deploy'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make deploy
+  # The issue's and the pull request's author are other people than the commenter.
+  issue-role: # expect: unchecked-comment-actor
+    if: github.event.issue.author_association == 'OWNER'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make deploy
+  pull-request-role: # expect: unchecked-comment-actor
+    if: github.event.pull_request.author_association == 'MEMBER'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make deploy
+  # The PR-Agent action runs with write access and an API key, and its docs name no actor check.
+  pr-agent: # expect: unchecked-comment-actor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: Codium-ai/pr-agent@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        env:
+          OPENAI_KEY: ${{ secrets.OPENAI_API_KEY }}
+  # Bots are let through by `allowed_bots`, so the action's write check does not apply to them.
+  claude-bots: # expect: unchecked-comment-actor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: anthropics/claude-code-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          allowed_bots: '*'
+  # A cycle of `needs` checks nothing, so the job after it stays reported.
+  loop-a:
+    needs: loop-b
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: echo "a"
+  loop-b:
+    needs: loop-a
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: echo "b"
+  cycled: # expect: unchecked-comment-actor
+    needs: loop-a
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make publish
   # Only the automatic token, with read access: nothing for this rule to protect.
   token-only:
     runs-on: ubuntu-24.04
@@ -998,6 +1087,20 @@ on:
     branches: [main]
 permissions: {}
 jobs:
+  # Comment bots answer any commenter, so `issues`, `pull-requests`, and `discussions` writes do not count.
+  triage:
+    if: github.event.comment.body == '/triage'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      issues: write
+      pull-requests: write
+      discussions: write
+    steps:
+      - run: gh issue edit "${NUMBER}" --add-label triage
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.issue.number }}
   member-only:
     if: github.event.comment.author_association == 'MEMBER' && github.event.comment.body == '/deploy'
     runs-on: ubuntu-24.04
@@ -1063,12 +1166,65 @@ jobs:
       - run: make deploy
         env:
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  # The action refuses commenters without write access, and no bypass input is set.
+  claude-default:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: anthropics/claude-code-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          prompt: Review this comment
+  # The commenter's role, read through `env`, is a check the job can make.
+  env-role:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      ASSOC: ${{ github.event.comment.author_association }}
+    steps:
+      - run: test "$ASSOC" = MEMBER && make deploy
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  script-role:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/github-script@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          script: |
+            if (context.payload.comment.author_association !== 'MEMBER') core.setFailed('not a member');
+      - run: make deploy
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
   checked-by-gate:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     if: github.event.comment.author_association == 'OWNER'
     steps:
       - run: echo "gate"
+  # The gate is two jobs back, and a skipped gate skips every job after it.
+  middle:
+    needs: checked-by-gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: echo "middle"
+  transitive:
+    needs: middle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make publish
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
   publish:
     needs: checked-by-gate
     runs-on: ubuntu-24.04
@@ -1082,6 +1238,28 @@ jobs:
   # A job that names the event may not run for the comment, so it is not an outsider's job.
   push-only:
     if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make release
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  # The `workflow_dispatch` alternative cannot hold for a comment, so the actor check of the other holds.
+  dispatch-or-actor:
+    if: github.event_name == 'workflow_dispatch' || github.actor == 'tagbot'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make release
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  # Only `push` runs this job, so the comment cannot start it.
+  push-and-main:
+    if: github.event_name != 'issue_comment' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -1125,16 +1303,6 @@ jobs:
       - run: make preview
         env:
           PREVIEW_TOKEN: ${{ secrets.PREVIEW_TOKEN }}
-  comment: # expect: unchecked-label-actor
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      pull-requests: write
-    steps:
-      - run: gh pr comment "${NUMBER}" --body "Queued"
-        env:
-          GH_TOKEN: ${{ github.token }}
-          NUMBER: ${{ github.event.number }}
   # A head SHA pins the code, but it does not show who applied the label.
   review-build: # expect: unchecked-label-actor
     if: github.event.label.name == 'reviewed'
@@ -1237,6 +1405,17 @@ jobs:
       - run: make publish
         env:
           PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+  # A comment bot's `pull-requests` write does not count, and it reads no secret.
+  comment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pull-requests: write
+    steps:
+      - run: gh pr comment "${NUMBER}" --body "Queued"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.number }}
   # Nothing here is privileged: it reads no secret and writes nothing.
   label-gate:
     if: github.event.label.name == 'reviewed'

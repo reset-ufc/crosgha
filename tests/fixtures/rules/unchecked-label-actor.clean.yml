@@ -68,6 +68,17 @@ jobs:
       - run: make publish
         env:
           PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+  # A comment bot's `pull-requests` write does not count, and it reads no secret.
+  comment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pull-requests: write
+    steps:
+      - run: gh pr comment "${NUMBER}" --body "Queued"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.number }}
   # Nothing here is privileged: it reads no secret and writes nothing.
   label-gate:
     if: github.event.label.name == 'reviewed'
