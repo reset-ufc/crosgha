@@ -20,17 +20,9 @@ pub fn problems<'a>(
 ) -> Vec<Problem> {
     let mut found = Vec::new();
     for job in common::jobs(caller) {
-        let Some(path) = job
-            .get("uses")
-            .and_then(Value::as_str)
-            .and_then(|uses| uses.strip_prefix("./"))
-        else {
+        let Some(path) = local_path(&job) else {
             continue;
         };
-        // A path built at run time cannot be resolved here.
-        if path.contains("${{") {
-            continue;
-        }
         // GitHub: "Subdirectories of the `workflows` directory are not supported"
         // (https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows).
         if let Some(name) = path.strip_prefix(".github/workflows/")
@@ -71,6 +63,26 @@ pub fn problems<'a>(
         }
     }
     found
+}
+
+/// The path of each job-level call to a reusable workflow of the repository, as `local_path` reads
+/// it, so the scan knows which files to parse and resolve.
+pub fn local_calls(workflow: &Workflow) -> Vec<String> {
+    common::jobs(workflow)
+        .iter()
+        .filter_map(local_path)
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The path after `./` of a job's `uses`. A path built at run time cannot be resolved, so it is
+/// `None`.
+fn local_path<'a>(job: &Job<'a>) -> Option<&'a str> {
+    let path = job
+        .get("uses")
+        .and_then(Value::as_str)
+        .and_then(|uses| uses.strip_prefix("./"))?;
+    (!path.contains("${{")).then_some(path)
 }
 
 /// The problems with the inputs one call passes (`with`) against the inputs the called file declares.

@@ -161,6 +161,7 @@ pub enum ChangeKind {
 
 pub use common::{Call, calls, local_actions};
 pub use repository::{Located, Place};
+pub use reusable::local_calls as local_reusable_calls;
 
 /// The rule's `rules.<id>.config` block, if the config has one.
 pub type Options<'a> = Option<&'a yaml_serde::Value>;

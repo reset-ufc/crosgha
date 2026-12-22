@@ -363,7 +363,7 @@ fn scan_remote(
         Config::discover_in(&tree)?.unwrap_or_default()
     };
     warn_unused(std::slice::from_ref(&config));
-    let settings = policy::Settings {
+    let mut settings = policy::Settings {
         persona: if args.pedantic {
             policy::Persona::Pedantic
         } else {
@@ -398,28 +398,19 @@ fn scan_remote(
         let findings = called_findings(file, &settings)?;
         rules::add_called(&mut file.inspection.findings, findings);
     }
-    let parsed = parsed_files(&files);
-    let index: HashMap<PathBuf, usize> = files
-        .iter()
-        .enumerate()
-        .filter(|(_, file)| file.inspection.kind == Kind::Workflow)
-        .map(|(position, file)| (file.path.clone(), position))
-        .collect();
-    for position in 0..files.len() {
-        let Some(caller) = parsed[position]
-            .as_ref()
-            .filter(|_| files[position].inspection.kind == Kind::Workflow)
-        else {
-            continue;
-        };
-        let callee = |path: &str| {
-            let position = index.get(&tree.identity(path)?)?;
-            parsed[*position].as_ref()
-        };
-        let findings =
-            rules::reusable_calls(caller, callee, &settings, &file_name(&files[position].path))?;
-        rules::add_called(&mut files[position].inspection.findings, findings);
-    }
+    let owners = vec![0; files.len()];
+    let mut config = [std::mem::take(&mut settings.config)];
+    let checked = add_reusable(
+        &mut files,
+        &owners,
+        &mut config,
+        &mut settings,
+        |file| file.path.clone(),
+        |_, path| tree.identity(path),
+    );
+    let [config] = config;
+    settings.config = config;
+    checked?;
     let followed = follower.map_or_else(Followed::default, |github| {
         let roots: Vec<&FileReport> = files.iter().collect();
         follow::follow(github, &roots, &settings)
@@ -602,7 +593,14 @@ fn scan(args: &Args, paths: &[PathBuf], follower: Option<&GitHub>) -> Result<Sca
         args.modes.fix,
     )?;
     let owners = std::mem::take(&mut found.owners);
-    add_local_reusable(&mut files, &owners, &mut configs, &mut settings)?;
+    add_reusable(
+        &mut files,
+        &owners,
+        &mut configs,
+        &mut settings,
+        |file| canonical(&file.path),
+        |file, path| workflow_root(&file.path).map(|root| canonical(&root.join(path))),
+    )?;
     let positions: Vec<(usize, usize)> = files
         .iter()
         .zip(&owners)
@@ -868,19 +866,6 @@ fn file_name(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// The parsed form of each scanned file, `None` for one that does not parse, by its index in `files`.
-fn parsed_files(files: &[FileReport]) -> Vec<Option<Workflow>> {
-    files
-        .iter()
-        .map(|file| {
-            file.inspection
-                .kind
-                .parse(file.inspection.source.text.clone())
-                .ok()
-        })
-        .collect()
-}
-
 /// The directory above `.github/workflows` that holds a workflow file, where GitHub resolves its
 /// `./` paths. Another file has none known, so its calls are not checked.
 fn workflow_root(path: &Path) -> Option<PathBuf> {
@@ -897,46 +882,89 @@ fn workflow_root(path: &Path) -> Option<PathBuf> {
     })
 }
 
-/// Adds the findings of the calls each workflow of a local scan makes to a reusable workflow of its
-/// repository (`rules::reusable_calls`). The called file is the scanned workflow at the same
-/// `canonical` path; one the scan does not have is not checked.
-fn add_local_reusable(
+/// Adds the findings of the job-level calls each workflow makes to a reusable workflow of its
+/// repository (`rules::reusable_calls`). `file_key` is the identity of a scanned file, and `call_key`
+/// the identity of a path of the caller's repository; a call names the scanned file with the same
+/// identity. Only the callers that make such a call are parsed, with the files they name, each once.
+fn add_reusable(
     files: &mut [FileReport],
     owners: &[usize],
     configs: &mut [Config],
     settings: &mut policy::Settings,
+    file_key: impl Fn(&FileReport) -> PathBuf,
+    call_key: impl Fn(&FileReport, &str) -> Option<PathBuf>,
 ) -> Result<(), String> {
-    let parsed = parsed_files(files);
-    let index: HashMap<PathBuf, usize> = files
+    let keys: HashMap<PathBuf, usize> = files
         .iter()
         .enumerate()
         .filter(|(_, file)| file.inspection.kind == Kind::Workflow)
-        .map(|(position, file)| (canonical(&file.path), position))
+        .map(|(position, file)| (file_key(file), position))
         .collect();
-    let positions: Vec<(usize, usize)> = files
+    let callers: HashMap<usize, Vec<(String, Option<usize>)>> = files
         .iter()
         .enumerate()
-        .filter(|(_, file)| file.inspection.kind == Kind::Workflow)
-        .map(|(position, _)| (position, owners[position]))
+        .filter(|(_, file)| {
+            file.inspection.kind == Kind::Workflow && !file.inspection.reusable_calls.is_empty()
+        })
+        .map(|(position, file)| {
+            let calls = file
+                .inspection
+                .reusable_calls
+                .iter()
+                .map(|path| {
+                    let callee = call_key(file, path).and_then(|key| keys.get(&key).copied());
+                    (path.clone(), callee)
+                })
+                .collect();
+            (position, calls)
+        })
         .collect();
-    let added = per_config(&positions, configs, settings, |group, settings| {
+    let mut needed: Vec<usize> = callers
+        .iter()
+        .flat_map(|(position, calls)| {
+            std::iter::once(*position).chain(calls.iter().filter_map(|(_, callee)| *callee))
+        })
+        .collect();
+    needed.sort_unstable();
+    needed.dedup();
+    let parsed: HashMap<usize, Workflow> = {
+        let shared: &[FileReport] = files;
+        let parsed = engine::parallel_map(&needed, |&position| {
+            let file = &shared[position];
+            file.inspection
+                .kind
+                .parse(file.inspection.source.text.clone())
+                .ok()
+        });
+        needed
+            .iter()
+            .zip(parsed)
+            .filter_map(|(position, workflow)| Some((*position, workflow?)))
+            .collect()
+    };
+    let mut positions: Vec<usize> = callers.keys().copied().collect();
+    positions.sort_unstable();
+    let positions: Vec<(usize, usize)> = positions
+        .into_iter()
+        .map(|position| (position, owners[position]))
+        .collect();
+    let found = per_config(&positions, configs, settings, |group, settings| {
         group
             .iter()
             .map(|&position| {
-                let (Some(caller), Some(root)) =
-                    (&parsed[position], workflow_root(&files[position].path))
-                else {
+                let Some(caller) = parsed.get(&position) else {
                     return Ok(Vec::new());
                 };
+                let calls = &callers[&position];
                 let callee = |path: &str| {
-                    let position = index.get(&canonical(&root.join(path)))?;
-                    parsed[*position].as_ref()
+                    let (_, callee) = calls.iter().find(|(call, _)| call.as_str() == path)?;
+                    parsed.get(callee.as_ref()?)
                 };
                 rules::reusable_calls(caller, callee, settings, &file_name(&files[position].path))
             })
             .collect()
     });
-    for ((position, _), findings) in positions.into_iter().zip(added) {
+    for ((position, _), findings) in positions.into_iter().zip(found) {
         rules::add_called(&mut files[position].inspection.findings, findings?);
     }
     Ok(())

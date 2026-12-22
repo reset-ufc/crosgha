@@ -192,8 +192,9 @@ fn reusable_calls_are_checked_against_the_called_workflow() {
         .collect();
     found.sort();
     // The unknown input (line 12), the missing required input (16), the missing required and the
-    // undeclared secret (22, 27), the subdirectory path (35), and a call to a file without
-    // `workflow_call` (39). `secrets: inherit`, the absent file, and the defaulted input pass.
+    // undeclared secret (22, 27), the subdirectory path (35), a call to a file without
+    // `workflow_call` (39), and a call with no `with` that leaves a required input out (41).
+    // `secrets: inherit`, the absent file, and the defaulted input pass.
     assert_eq!(
         found,
         [
@@ -203,8 +204,23 @@ fn reusable_calls_are_checked_against_the_called_workflow() {
             ".github/workflows/caller.yml:27",
             ".github/workflows/caller.yml:35",
             ".github/workflows/caller.yml:39",
+            ".github/workflows/caller.yml:41",
         ]
     );
+}
+
+#[test]
+fn a_called_file_that_does_not_parse_adds_no_call_findings() {
+    let output = bin()
+        .args(["--offline", "--fail-on", "none"])
+        .arg(fixture("repos/reusable-unparsed/.github/workflows"))
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    // The scan reports the file that does not parse; its caller is then checked against nothing,
+    // so the undeclared `with.unknown` passes.
+    assert!(String::from_utf8_lossy(&output.stderr).contains("broken.yml"));
+    assert!(diagnostics(&stdout, "schema-validity").is_empty());
 }
 
 #[test]

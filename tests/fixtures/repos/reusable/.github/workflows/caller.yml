@@ -37,3 +37,5 @@ jobs:
     uses: ./.github/workflows/absent.yml
   not-reusable:
     uses: ./.github/workflows/push-only.yml
+  no-with:
+    uses: ./.github/workflows/single.yml
