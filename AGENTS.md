@@ -148,3 +148,28 @@ deny.toml                   cargo-deny: advisories, licenses, sources, banned de
 - "Allow GitHub Actions to create and approve pull requests" is enabled, so release-please can open its release PR.
 
 No PAT or secret is needed: `release-please.yml` dispatches `release.yml` with the default `GITHUB_TOKEN`.
+
+## Merge order around a release
+
+After you merge a release pull request, merge nothing that changes `.github/workflows/`, Dependabot updates included,
+until `release.yml` has published the release (`gh release list --limit 1` shows the new tag as `Latest`).
+
+`GITHUB_TOKEN` cannot create or edit a release whose commit has other workflow files than the default branch: GitHub
+answers `403 Resource not accessible by integration` ([REST: releases](https://docs.github.com/en/rest/releases/releases)).
+v0.26.2 hit this when a pull request that changed `ci.yml` and `release.yml` was merged two seconds after the release
+pull request: release-please could not create the tag, so there was neither a tag nor a release.
+
+To recover, do by hand what the token cannot. `gh auth status` must list the `workflow` scope.
+
+1. Set the version, the merge commit of the release pull request, and its number:
+   `TAG=vX.Y.Z; SHA=<commit>; PR=<number>`
+2. Create the tag, unless `git ls-remote --tags origin "$TAG"` already prints it:
+   `gh api repos/reset-ufc/crosgha/git/refs -f ref="refs/tags/$TAG" -f sha="$SHA"`
+3. Save the section of this version from `CHANGELOG.md` at that commit as `notes.md`, then create the draft:
+   `gh release create "$TAG" --draft --verify-tag --target "$SHA" --title "$TAG" --notes-file notes.md`
+4. Mark the pull request as released, so that release-please moves on:
+   `gh pr edit "$PR" --remove-label "autorelease: pending" --add-label "autorelease: tagged"`
+5. Build and attach the binary: `gh workflow run release.yml --ref "$TAG" -f tag="$TAG"`
+6. That run fails with the same 403 in its last step, "Create GitHub Release", after it uploads the files. Download them
+   with `gh release download "$TAG"` and check them with `sha256sum -c sha256.sum`.
+7. Publish the draft: `gh release edit "$TAG" --draft=false`
