@@ -17,6 +17,9 @@ pub struct Inspection {
     pub fix: Option<FixOutcome>,
     /// Local actions the file calls (`uses: ./path`), which the scan inspects next.
     pub local_actions: Vec<String>,
+    /// Paths after `./` of the job-level calls to reusable workflows of the repository, which the
+    /// scan resolves after it has read them all.
+    pub reusable_calls: Vec<String>,
     /// Actions of other repositories the file's steps call, which `--follow-actions` reads.
     pub calls: Vec<Call>,
 }
@@ -33,6 +36,7 @@ pub fn inspect(
     let workflow = kind.parse(source.text.clone())?;
     let findings = rules::detect_all(&workflow, settings, file)?;
     let local_actions = rules::local_actions(&workflow);
+    let reusable_calls = rules::local_reusable_calls(&workflow);
     let calls = match settings.calls {
         Calls::Collect => rules::calls(&workflow)?,
         Calls::Skip => Vec::new(),
@@ -49,6 +53,7 @@ pub fn inspect(
         findings,
         fix,
         local_actions,
+        reusable_calls,
         calls,
     })
 }

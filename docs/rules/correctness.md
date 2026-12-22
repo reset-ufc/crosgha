@@ -41,6 +41,14 @@ outside composite, docker, node12, node16, node20, and node24, or the key that r
 for composite, `runs.image` for docker, `runs.main` for the node runtimes); a composite step with neither or both of
 `uses` and `run`; a key that a composite `run` or `uses` step cannot set; and a composite `run` step without `shell`.
 
+**Reusable workflow calls.** A job whose `uses` is `./path` in the same repository is checked against the called file
+when the scan has it and it parses. A path below `.github/workflows` is reported as a subdirectory. A called file whose
+`on` lacks `workflow_call` is reported. A key of `with` that the called file does not declare as an input is reported,
+and so is a required input with no `default` that `with` does not pass. The same holds for `secrets`, with `secrets:
+inherit` not checked. Names compare ignoring case. A `with` or `secrets` that is an expression is not checked. Each
+finding sits on the caller's `uses`, `with.<key>`, or `secrets.<key>` line. Not checked yet: `permissions` and
+`cache-mode` down the call chain, the nesting depth, and the count of distinct calls.
+
 **Why it matters.** GitHub rejects a workflow or action file that the syntax does not define, so the run never starts.
 The key sets come from the
 [workflow syntax reference](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax) and,

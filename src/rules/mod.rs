@@ -17,6 +17,7 @@ mod persist_credentials;
 mod readability;
 mod redundant_setting;
 mod repository;
+mod reusable;
 mod runner;
 mod shell;
 mod supply_chain;
@@ -160,6 +161,7 @@ pub enum ChangeKind {
 
 pub use common::{Call, calls, local_actions};
 pub use repository::{Located, Place};
+pub use reusable::local_calls as local_reusable_calls;
 
 /// The rule's `rules.<id>.config` block, if the config has one.
 pub type Options<'a> = Option<&'a yaml_serde::Value>;
@@ -657,6 +659,34 @@ pub fn called_action(
     }
     if settings.ignores {
         findings.retain(|finding| !ignored(action, finding));
+    }
+    finish(&mut findings, settings, file);
+    Ok(findings)
+}
+
+/// The findings of the job-level calls to reusable workflows of the repository, which only the whole
+/// scan knows, so they are added after it. `callee` gives the parsed workflow at a repository path,
+/// or `None` when the scan does not have it. They pass the same filters as `detect_all`.
+pub fn reusable_calls<'a>(
+    workflow: &Workflow,
+    callee: impl Fn(&str) -> Option<&'a Workflow>,
+    settings: &Settings,
+    file: &str,
+) -> Result<Vec<Finding>, String> {
+    let mut findings = Vec::new();
+    if enabled(&correctness::SCHEMA, settings) {
+        for (route, location, message) in reusable::problems(workflow, callee) {
+            findings.push(common::finding(
+                workflow,
+                &correctness::SCHEMA,
+                route,
+                location,
+                message,
+            )?);
+        }
+    }
+    if settings.ignores {
+        findings.retain(|finding| !ignored(workflow, finding));
     }
     finish(&mut findings, settings, file);
     Ok(findings)
