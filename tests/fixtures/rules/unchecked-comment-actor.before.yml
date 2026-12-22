@@ -1,0 +1,70 @@
+name: Comment commands
+on:
+  issue_comment:
+    types: [created]
+permissions: {}
+jobs:
+  triage: # expect: unchecked-comment-actor
+    if: github.event.comment.body == '/triage'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      issues: write
+    steps:
+      - run: gh issue edit "${NUMBER}" --add-label triage
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.issue.number }}
+  deploy: # expect: unchecked-comment-actor
+    if: github.event.comment.body == '/deploy'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - run: make deploy
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  inherit: # expect: unchecked-comment-actor
+    uses: ./.github/workflows/release.yml
+    secrets: inherit
+  write-all: # expect: unchecked-comment-actor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: write-all
+    steps:
+      - run: make comment
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: echo "gate"
+  # A condition of a job it needs does not reach this job unless the gate checks the actor.
+  publish: # expect: unchecked-comment-actor
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make publish
+  # The job names the event, and the condition still runs it for a comment.
+  agent: # expect: unchecked-comment-actor
+    if: github.event_name == 'issue_comment' && contains(github.event.comment.body, '@agent')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - run: make agent
+  # Only the automatic token, with read access: nothing for this rule to protect.
+  token-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - run: gh api "repos/${GITHUB_REPOSITORY}"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

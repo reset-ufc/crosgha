@@ -391,6 +391,90 @@ into `${{ runner.temp }}` after review. `--fix` does not rewrite it. To ignore a
 
 All fixtures for this rule: [examples](../rule-examples.md#pwn-request).
 
+## `unchecked-comment-actor` and `unchecked-label-actor`
+
+A job that a comment or a label starts must check who started it before it uses a secret or write access.
+
+| Rule | Severity | Persona | Scope | Fix | Equivalent in |
+|---|---|---|---|---|---|
+| `unchecked-comment-actor` | warning | regular | workflow | none | none |
+| `unchecked-label-actor` | note | pedantic | workflow | none | none |
+
+**Which jobs need the check.** A job needs the check when it can do harm if an outsider starts it. It does when it
+reads a named secret other than `secrets.GITHUB_TOKEN` (in the job, or in the workflow's `env`, which every job
+inherits), uses `secrets: inherit`, or has a `write` scope (or `write-all`) in the `permissions` that apply to it: its
+own block, or the workflow's when the job has none. A job with neither is not reported. A job whose `if` names
+`github.event_name` without naming the rule's event is not reported, because that job may not run for the event; a
+condition such as `github.event_name == 'issue_comment' && ...` still runs for a comment, so it is reported.
+
+| Trigger | Who starts it | Check the job needs | Satisfied by a condition of the job, of one of its steps, or of a job it `needs` | Source |
+|---|---|---|---|---|
+| `issue_comment` | Anyone who can open an issue or comment. A public repository is readable by everyone; the read role can open issues and edit its own comments ([repository-roles.yml:18-22](https://github.com/github/docs/blob/3307f9dad9f9392d39c84fdb612f0c4046bbcc41/data/tables/repository-roles.yml#L18-L22), [about-repositories.md:73](https://github.com/github/docs/blob/3307f9dad9f9392d39c84fdb612f0c4046bbcc41/content/repositories/creating-and-managing-repositories/about-repositories.md#L73)) | Authorization of the commenter | `github.event.comment.author_association`; `github.actor`, `github.triggering_actor`, `github.event.comment.user.login`, or `github.event.sender.login` compared with a quoted name or list; a `permissions` lookup step (`getCollaboratorPermissionLevel`, `/collaborators/…/permission`, or a `uses` whose action name contains `permission` or `collaborator`); the job's `environment`, which may require reviewers ([deployments-and-environments.md:24-28](https://github.com/github/docs/blob/3307f9dad9f9392d39c84fdb612f0c4046bbcc41/content/actions/reference/workflows-and-actions/deployments-and-environments.md#L24-L28)) | [OWASP line 136](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L136); [events: `issue_comment` runs on the default branch](https://github.com/github/docs/blob/3307f9dad9f9392d39c84fdb612f0c4046bbcc41/content/actions/reference/workflows-and-actions/events-that-trigger-workflows.md#L271) |
+| `pull_request_target` whose `types` list `labeled` and nothing but `labeled` or `unlabeled` | Anyone with triage access, which applying a label needs ([repository-roles.yml:62-63](https://github.com/github/docs/blob/3307f9dad9f9392d39c84fdb612f0c4046bbcc41/data/tables/repository-roles.yml#L62-L63)). A workflow without `types` also runs on `opened`, so an outsider starts it and the rule does not apply | Same as above | Same as above | [OWASP line 141](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L141); [events: use `labeled` for labels](https://github.com/github/docs/blob/3307f9dad9f9392d39c84fdb612f0c4046bbcc41/content/actions/reference/workflows-and-actions/events-that-trigger-workflows.md#L422) |
+
+Conditions that do not check the actor, so they do not satisfy the rule: a comparison with the comment's text
+(`contains(github.event.comment.body, '/deploy')`), a comparison with the label's name, the issue author
+(`github.event.issue.user.login`), and the pull request author (`github.event.pull_request.author_association`).
+
+**What the rules report.** `unchecked-comment-actor` reports the job key of each job that an `issue_comment` starts
+without a satisfying check. `unchecked-label-actor` does the same for a job that a label starts. The finding names the
+job; the step that checks out pull request code keeps its own `pwn-request` finding.
+
+**Refs.** The rules do not read refs. The mutable refs (`github.head_ref`, `github.event.pull_request.head.ref`, `refs/pull/`
+numbers, `gh pr checkout`) are checked by [`pwn-request`](#pwn-request), which already reports them on both triggers. A SHA
+from the event or the comment is not reported by these rules. `pwn-request` still reports a checkout of the fork's head on
+`pull_request_target`, SHA or not, because the code is the author's. A branch name or pull request number in a step
+output is not recognized by either rule.
+
+**Why it matters.** The OWASP cheat sheet asks to check the actor of an `issue_comment`
+([line 136](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L136))
+and the actor who applies a label that starts a workflow
+([line 141](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L141)).
+Anyone can start the comment job, so a secret or a write scope there is reachable by any commenter. Applying a label
+needs triage access, so the label job is a weaker exposure: the rule sits in `pedantic` and reports at `note`.
+
+**Example.**
+
+```yaml
+name: Deploy on command
+on:
+  issue_comment:
+    types: [created]
+permissions: {}
+jobs:
+  deploy:
+    if: github.event.comment.body == '/deploy'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - run: make deploy
+        env:
+          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+```
+
+```text
+warning[unchecked-comment-actor]: issue comment starts a job with secrets or write access and no actor check
+  --> .github/workflows/example.yml:7:3
+   |
+ 7 |   deploy:
+   |   ^^^^^^ job `deploy`
+   |
+   = help: Jobs an issue comment starts must check who commented before they use secrets or write access.
+```
+
+Compliant: the same job with `if: github.event.comment.body == '/deploy' && github.event.comment.author_association == 'MEMBER'`,
+or with `environment: production` and required reviewers in that environment.
+
+**How to fix.** Add a condition to the job that compares `github.event.comment.author_association` or the commenter's
+login with a fixed value or list, or use an `environment` with required reviewers. A comparison with the comment's body
+does not count. `--fix` does not rewrite it, because only the author knows who may run the job. To ignore a finding, see
+[ignoring findings](../configuration.md#ignoring-findings).
+
+All fixtures for these rules: [examples](../rule-examples.md#unchecked-comment-actor) and
+[examples](../rule-examples.md#unchecked-label-actor).
+
 ## `dangerous-trigger`
 
 pull_request_target and workflow_run run with base repository privileges.

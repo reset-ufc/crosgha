@@ -23,6 +23,7 @@ mod shell;
 mod supply_chain;
 mod syntax_limits;
 mod token_permissions;
+mod trigger_actor;
 
 use std::path::Path;
 
@@ -233,6 +234,16 @@ const REGISTRY: &[(&Rule, Detect, Reads)] = &[
     (
         &injection::PWN_REQUEST,
         injection::pwn_request,
+        Reads::Workflow,
+    ),
+    (
+        &trigger_actor::COMMENT_ACTOR,
+        trigger_actor::comment_actor,
+        Reads::Workflow,
+    ),
+    (
+        &trigger_actor::LABEL_ACTOR,
+        trigger_actor::label_actor,
         Reads::Workflow,
     ),
     (

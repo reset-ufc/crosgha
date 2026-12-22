@@ -904,6 +904,350 @@ jobs:
           echo "see https://github.com/${{ github.repository }}/pull/${{ github.event.number }}"
 ```
 
+## `unchecked-comment-actor`
+
+Jobs an issue comment starts must check who commented before they use secrets or write access.
+
+**Non-compliant**
+
+`tests/fixtures/rules/unchecked-comment-actor.before.yml`
+
+```yaml
+name: Comment commands
+on:
+  issue_comment:
+    types: [created]
+permissions: {}
+jobs:
+  triage: # expect: unchecked-comment-actor
+    if: github.event.comment.body == '/triage'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      issues: write
+    steps:
+      - run: gh issue edit "${NUMBER}" --add-label triage
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.issue.number }}
+  deploy: # expect: unchecked-comment-actor
+    if: github.event.comment.body == '/deploy'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - run: make deploy
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  inherit: # expect: unchecked-comment-actor
+    uses: ./.github/workflows/release.yml
+    secrets: inherit
+  write-all: # expect: unchecked-comment-actor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: write-all
+    steps:
+      - run: make comment
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: echo "gate"
+  # A condition of a job it needs does not reach this job unless the gate checks the actor.
+  publish: # expect: unchecked-comment-actor
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make publish
+  # The job names the event, and the condition still runs it for a comment.
+  agent: # expect: unchecked-comment-actor
+    if: github.event_name == 'issue_comment' && contains(github.event.comment.body, '@agent')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - run: make agent
+  # Only the automatic token, with read access: nothing for this rule to protect.
+  token-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - run: gh api "repos/${GITHUB_REPOSITORY}"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+```
+
+**Compliant**
+
+`tests/fixtures/rules/unchecked-comment-actor.clean.yml`
+
+```yaml
+name: Comment commands
+on:
+  issue_comment:
+    types: [created]
+  push:
+    branches: [main]
+permissions: {}
+jobs:
+  member-only:
+    if: github.event.comment.author_association == 'MEMBER' && github.event.comment.body == '/deploy'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make deploy
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  listed-actors:
+    if: ${{ contains(fromJSON('["alice","bob"]'), github.event.comment.user.login) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make deploy
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  step-checks-actor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - if: github.actor == 'alice'
+        run: make deploy
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  environment-gated:
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make deploy
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  lookup-by-script:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: |
+          level=$(gh api "repos/${GITHUB_REPOSITORY}/collaborators/${ACTOR}/permission" --jq .permission)
+          test "$level" = admin
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.event.comment.user.login }}
+      - run: make deploy
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  lookup-by-action:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: example-org/check-user-permission@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - run: make deploy
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  checked-by-gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    if: github.event.comment.author_association == 'OWNER'
+    steps:
+      - run: echo "gate"
+  publish:
+    needs: checked-by-gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make publish
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  # A job that names the event may not run for the comment, so it is not an outsider's job.
+  push-only:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make release
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  read-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - run: make test
+```
+
+## `unchecked-label-actor`
+
+Jobs a label starts must check who applied the label before they use secrets or write access.
+
+**Non-compliant**
+
+`tests/fixtures/rules/unchecked-label-actor.before.yml`
+
+```yaml
+name: Label triggers
+on:
+  pull_request_target:
+    types: [labeled]
+permissions: {}
+jobs:
+  # The label's name says what was requested, not who requested it.
+  preview: # expect: unchecked-label-actor
+    if: github.event.label.name == 'safe to test'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - run: make preview
+        env:
+          PREVIEW_TOKEN: ${{ secrets.PREVIEW_TOKEN }}
+  comment: # expect: unchecked-label-actor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pull-requests: write
+    steps:
+      - run: gh pr comment "${NUMBER}" --body "Queued"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.number }}
+  # A head SHA pins the code, but it does not show who applied the label.
+  review-build: # expect: unchecked-label-actor
+    if: github.event.label.name == 'reviewed'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: make build
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+  # Only the automatic token with read access: nothing for this rule to protect.
+  token-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - run: make test
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+```
+
+**Compliant**
+
+`tests/fixtures/rules/unchecked-label-actor.clean.yml`
+
+```yaml
+name: Label triggers
+on:
+  pull_request_target:
+    types: [labeled, unlabeled]
+permissions: {}
+jobs:
+  sender-only:
+    if: github.event.sender.login == 'maintainer'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make publish
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+  step-checks-actor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - if: contains(fromJSON('["maintainer","release-bot"]'), github.triggering_actor)
+        run: make publish
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+  environment-gated:
+    environment: preview
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make preview
+        env:
+          PREVIEW_TOKEN: ${{ secrets.PREVIEW_TOKEN }}
+  lookup-by-script:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/github-script@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          script: |
+            const { data } = await github.rest.repos.getCollaboratorPermissionLevel({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              username: context.payload.sender.login,
+            });
+            if (data.permission !== 'admin') core.setFailed('not an admin');
+      - run: make publish
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+  checked-by-gate:
+    if: github.event.sender.login == 'maintainer'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: echo "gate"
+  publish:
+    needs: checked-by-gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make publish
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+  # Nothing here is privileged: it reads no secret and writes nothing.
+  label-gate:
+    if: github.event.label.name == 'reviewed'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - run: make lint
+```
+
 ## `dangerous-trigger`
 
 pull_request_target and workflow_run run with base repository privileges.
