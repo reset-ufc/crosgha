@@ -296,9 +296,13 @@ jobs:
     timeout-minutes: 10
     steps:
       - run: bun install # expect: unfrozen-install
+      - run: bun i # expect: unfrozen-install
       - run: bun install --dry-run # expect: unfrozen-install
       - run: bun install --frozen-lockfile
       - run: bun install --production
+      - run: bun install -p
+      - run: bun install --prod
+      - run: bun install --immutable
       - run: bun ci
       - run: bun install react
       - run: bun install -g cowsay
@@ -320,7 +324,7 @@ jobs:
       - run: pipenv install # expect: unfrozen-install
       - run: pipenv install --ignore-pipfile # expect: unfrozen-install
       - run: pipenv install --deploy
-      - run: pipenv install --skip-lock
+      - run: pipenv install --skip-lock # expect: unfrozen-install
       - run: pipenv sync
       - run: pipenv install requests
       - run: pipenv install -r requirements.txt
@@ -356,9 +360,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      PIPENV_SKIP_LOCK: ${{ vars.SKIP_LOCK }}
+      UV_LOCKED: ${{ vars.LOCKED }}
     steps:
-      - run: pipenv install
+      - run: uv sync
   env-written-to-github-env:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -438,8 +442,12 @@ jobs:
     steps:
       - run: bun ci
       - run: bun ci
+      - run: bun ci
       - run: bun install --frozen-lockfile
       - run: bun install --production
+      - run: bun install -p
+      - run: bun install --prod
+      - run: bun install --immutable
       - run: bun ci
       - run: bun install react
       - run: bun install -g cowsay
@@ -461,7 +469,7 @@ jobs:
       - run: pipenv install --deploy
       - run: pipenv install --deploy
       - run: pipenv install --deploy
-      - run: pipenv install --skip-lock
+      - run: pipenv install --deploy
       - run: pipenv sync
       - run: pipenv install requests
       - run: pipenv install -r requirements.txt
@@ -497,9 +505,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      PIPENV_SKIP_LOCK: ${{ vars.SKIP_LOCK }}
+      UV_LOCKED: ${{ vars.LOCKED }}
     steps:
-      - run: pipenv install
+      - run: uv sync
   env-written-to-github-env:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

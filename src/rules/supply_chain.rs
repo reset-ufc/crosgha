@@ -197,8 +197,8 @@ fn writes_lockfile(step: &common::Step) -> bool {
             .any(|action| step.uses_action(action))
 }
 
-/// Variables that make an install frozen, read by `uv sync` and pipenv.
-const FROZEN_VARIABLES: &[&str] = &["UV_LOCKED", "UV_FROZEN", "PIPENV_SKIP_LOCK"];
+/// Variables that make `uv sync` frozen.
+const FROZEN_VARIABLES: &[&str] = &["UV_LOCKED", "UV_FROZEN"];
 
 /// Whether a run step writes a frozen variable to `GITHUB_ENV`, which sets it for the later steps.
 fn sets_frozen_variable(steps: &[common::Step]) -> bool {
@@ -231,8 +231,8 @@ fn env_set(workflow: &Workflow, job: &common::Job, step: &common::Step, name: &s
         )
 }
 
-/// What a plain install does with a lock file that does not match its manifest, and the frozen
-/// command that fails on the same mismatch.
+/// What an unfrozen install does with the lock file, and the frozen command that fails when the lock
+/// file does not match the manifest.
 struct Drift {
     what: &'static str,
     frozen: &'static str,
@@ -279,10 +279,19 @@ fn unfrozen_command(program: &Program, env_set: &dyn Fn(&str) -> bool) -> Option
         }),
         // Bun does not freeze on CI by itself; `--production` implies `--frozen-lockfile`
         // (oven-sh/bun `docs/pm/cli/install.mdx` at 17e422faab768e31eebbcbdb6902a9cf4fbd71c2).
-        ("bun", "install") if !long("frozen-lockfile") && !long("production") => Some(Drift {
-            what: "accepts a `bun.lock` that does not match `package.json`",
-            frozen: "bun ci",
-        }),
+        // The other spellings: `src/install/PackageManager/CommandLineArguments.rs`.
+        ("bun", "install" | "i")
+            if !["frozen-lockfile", "immutable", "production", "prod"]
+                .into_iter()
+                .any(long)
+                && !short('p')
+                && !short('P') =>
+        {
+            Some(Drift {
+                what: "accepts a `bun.lock` that does not match `package.json`",
+                frozen: "bun ci",
+            })
+        }
         // uv sync takes no package, and its `--locked` and `--frozen` read `UV_LOCKED` and
         // `UV_FROZEN` unless the matching `--no-` flag turns them off.
         ("uv", "sync")
@@ -294,16 +303,16 @@ fn unfrozen_command(program: &Program, env_set: &dyn Fn(&str) -> bool) -> Option
                 frozen: "uv sync --locked",
             })
         }
-        // `-r` and `--requirements` import packages, so they name something to install.
-        ("pipenv", "install")
-            if !long("deploy")
-                && !long("skip-lock")
-                && !short('r')
-                && !long("requirements")
-                && !env_set("PIPENV_SKIP_LOCK") =>
-        {
+        // `-r` and `--requirements` import packages, so they name something to install. `--skip-lock`
+        // installs "from Pipfile bypassing lock mechanisms" (pypa/pipenv `pipenv/cli/options.py` at
+        // 5e3485d7696f84ab3c302c95242ed7b977e77534).
+        ("pipenv", "install") if !long("deploy") && !short('r') && !long("requirements") => {
             Some(Drift {
-                what: "accepts a `Pipfile.lock` that is out of date",
+                what: if long("skip-lock") {
+                    "bypasses `Pipfile.lock`, even one that is out of date"
+                } else {
+                    "accepts a `Pipfile.lock` that is out of date"
+                },
                 frozen: "pipenv install --deploy",
             })
         }

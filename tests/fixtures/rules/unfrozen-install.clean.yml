@@ -34,8 +34,12 @@ jobs:
     steps:
       - run: bun ci
       - run: bun ci
+      - run: bun ci
       - run: bun install --frozen-lockfile
       - run: bun install --production
+      - run: bun install -p
+      - run: bun install --prod
+      - run: bun install --immutable
       - run: bun ci
       - run: bun install react
       - run: bun install -g cowsay
@@ -57,7 +61,7 @@ jobs:
       - run: pipenv install --deploy
       - run: pipenv install --deploy
       - run: pipenv install --deploy
-      - run: pipenv install --skip-lock
+      - run: pipenv install --deploy
       - run: pipenv sync
       - run: pipenv install requests
       - run: pipenv install -r requirements.txt
@@ -93,9 +97,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      PIPENV_SKIP_LOCK: ${{ vars.SKIP_LOCK }}
+      UV_LOCKED: ${{ vars.LOCKED }}
     steps:
-      - run: pipenv install
+      - run: uv sync
   env-written-to-github-env:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

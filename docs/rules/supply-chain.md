@@ -108,9 +108,9 @@ command that fails instead:
 
 - `npm install`, and the aliases that npm maps to `install` (`npm i`, `npm add`, `npm isntall`, and the others in [`cmd-list.js`](https://github.com/npm/cli/blob/a5fec08348add7e75fa2498e6a9efe608b20aa8b/lib/utils/cmd-list.js)). Frozen: `npm ci`.
 - `pnpm install --no-frozen-lockfile` and `pnpm i --no-frozen-lockfile`. Frozen: `pnpm install --frozen-lockfile`. Plain `pnpm install` is not reported, see below.
-- `bun install`, without `--frozen-lockfile` or `--production`. Frozen: `bun ci`.
+- `bun install` and `bun i`, without `--frozen-lockfile`, `--production`, or another spelling of the two (`--immutable`, `--prod`, `-p`, `-P`). Frozen: `bun ci`.
 - `uv sync`, without `--locked` or `--frozen`, and not frozen by `UV_LOCKED` or `UV_FROZEN`. Frozen: `uv sync --locked`.
-- `pipenv install`, without `--deploy` or `--skip-lock`, and with no `-r`, `--requirements`, or package. Frozen: `pipenv install --deploy`.
+- `pipenv install`, without `--deploy`, and with no `-r`, `--requirements`, or package. `--skip-lock` is reported too, because it bypasses the lock file. Frozen: `pipenv install --deploy`.
 
 `--dry-run` and `--no-save` installs are reported too. They write no lock file, but they still accept a mismatched one.
 
@@ -131,33 +131,31 @@ Its `locked` and `frozen` arguments read `UV_LOCKED` and `UV_FROZEN`
 pipenv: `--deploy` aborts "if Pipfile.lock is out-of-date", and `pipenv sync` installs "without ever attempting to
 re-lock" ([`docs/cli.md`](https://github.com/pypa/pipenv/blob/5e3485d7696f84ab3c302c95242ed7b977e77534/docs/cli.md),
 [`docs/commands.md`](https://github.com/pypa/pipenv/blob/5e3485d7696f84ab3c302c95242ed7b977e77534/docs/commands.md)).
-`PIPENV_SKIP_LOCK` is listed in
-[`docs/configuration.md`](https://github.com/pypa/pipenv/blob/5e3485d7696f84ab3c302c95242ed7b977e77534/docs/configuration.md).
+`--skip-lock` is "Install from Pipfile bypassing lock mechanisms"
+([`pipenv/cli/options.py`](https://github.com/pypa/pipenv/blob/5e3485d7696f84ab3c302c95242ed7b977e77534/pipenv/cli/options.py)).
 
 **Not reported.**
 
 - Plain `pnpm install`: pnpm freezes by default in CI when a lock file is present.
 - Plain `yarn install`: Yarn Berry sets `enableImmutableInstalls` to `isCI` ([`plugin-essentials/sources/index.ts`](https://github.com/yarnpkg/berry/blob/195744d1cae6ff97a12374f0d8c1694f6b7ef8a5/packages/plugin-essentials/sources/index.ts)). Yarn classic needs `--frozen-lockfile`, but the workflow does not show which Yarn runs, so no Yarn install is reported.
-- Frozen installs: `npm ci` and npm's `install-clean` alias; `bun ci`, `--frozen-lockfile`, and `--production`; `uv sync --locked` and `--frozen`; `pipenv sync`, `--deploy`, and `--skip-lock`.
+- Frozen installs: `npm ci` and npm's `install-clean` alias; `bun ci`, `--frozen-lockfile`, and `--production`; `uv sync --locked` and `--frozen`; `pipenv sync` and `--deploy`.
 - Installs in a job that writes a lock file (see below).
 - `cargo build` and other build commands without `--locked`. This rule does not check them.
 
 **Jobs that write the lock file are skipped.** A job is skipped when a step runs `git commit` or `gh pr create`, uses
 `peter-evans/create-pull-request`, `stefanzweifel/git-auto-commit-action`, or `EndBug/add-and-commit` (matched by owner
-and name at any ref), or writes `UV_LOCKED`, `UV_FROZEN`, or `PIPENV_SKIP_LOCK` to `GITHUB_ENV`. The first kind commits
-the lock file that its own install wrote, so the install proves nothing about the file that was reviewed. The last kind
-sets the variable for the later steps. This is a choice: a job that commits something unrelated is skipped too, which is
+and name at any ref), or writes `UV_LOCKED` or `UV_FROZEN` to `GITHUB_ENV`. The first kind commits the lock file that
+its own install wrote, so the install proves nothing about the file that was reviewed. The last kind sets the variable
+for the later steps. This is a choice: a job that commits something unrelated is skipped too, which is
 a missed case.
 
-**Environment.** `uv sync` and `pipenv install` read their frozen variable from the step, job, or workflow `env`, and
-the most specific one wins. A value counts as set unless clap reads it as false: an empty value, `n`, `no`, `f`,
+**Environment.** For `uv sync`, the rule reads `UV_LOCKED` and `UV_FROZEN` from the step, job, or workflow `env`, and the
+most specific one wins. A value counts as set unless clap reads it as false: an empty value, `n`, `no`, `f`,
 `false`, `off`, or `0`
 ([`str_to_bool.rs`](https://github.com/clap-rs/clap/blob/275db34ea9ac56b0f07bba784ab77a535bb492cc/clap_builder/src/util/str_to_bool.rs)).
-An expression counts as set. The rule does not know pipenv's own parser, so its reading of `PIPENV_SKIP_LOCK` is an
-approximation. npm has no setting that freezes `npm install`
+An expression counts as set. npm has no setting that freezes `npm install`
 ([`lib/utils/config/definitions.js`](https://github.com/npm/cli/blob/a5fec08348add7e75fa2498e6a9efe608b20aa8b/lib/utils/config/definitions.js)).
-The rule does not read Bun's environment variables or `bunfig.toml`, so a Bun install is reported even when one of them
-freezes it.
+The rule does not read `bunfig.toml`, so a Bun install is reported even when `frozenLockfile` in that file freezes it.
 
 **What the rule cannot see.** It reads only the workflow file. It cannot tell whether the repository has a lock file, so
 a finding does not show that one exists. It cannot see inside a script that a step runs, such as `node updator.js`.
