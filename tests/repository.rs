@@ -120,7 +120,7 @@ fn retired_runtime_flags_local_actions_of_the_repository() {
 
 #[test]
 fn pre_is_reported_only_for_local_actions_that_a_scanned_file_calls() {
-    let pre_findings = |args: &[PathBuf]| {
+    let scan = |args: &[PathBuf]| {
         let output = bin()
             .args(["--offline", "--fail-on", "none"])
             .args(args)
@@ -131,8 +131,10 @@ fn pre_is_reported_only_for_local_actions_that_a_scanned_file_calls() {
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let stdout = String::from_utf8(output.stdout).unwrap();
-        let mut found: Vec<String> = diagnostics(&stdout, "schema-validity")
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let pre_findings = |stdout: &str| {
+        let mut found: Vec<String> = diagnostics(stdout, "schema-validity")
             .into_iter()
             .filter(|(header, _)| header.contains("`runs.pre`"))
             .map(|(_, at)| {
@@ -151,10 +153,21 @@ fn pre_is_reported_only_for_local_actions_that_a_scanned_file_calls() {
         "action.yml:5",
     ];
     let workflows = fixture("repos/pre/.github/workflows");
-    assert_eq!(pre_findings(std::slice::from_ref(&workflows)), expected);
+    let stdout = scan(std::slice::from_ref(&workflows));
+    assert_eq!(pre_findings(&stdout), expected);
+    // The called action's invalid input ID (line 8) is reported after its `pre` (line 5): a called
+    // finding joins the file's findings in line order, not at the end.
+    let called: Vec<&str> = diagnostics(&stdout, "schema-validity")
+        .into_iter()
+        .filter(|(_, at)| at.contains("called/action.yml"))
+        .map(|(_, at)| at)
+        .collect();
+    assert_eq!(called.len(), 2, "{stdout}");
+    assert!(called[0].contains("called/action.yml:5:"), "{stdout}");
+    assert!(called[1].contains("called/action.yml:8:"), "{stdout}");
     // An action given as an input and also called is reported once, not once per way it is reached.
     let given = fixture("repos/pre/.github/actions/called/action.yml");
-    assert_eq!(pre_findings(&[workflows, given]), expected);
+    assert_eq!(pre_findings(&scan(&[workflows, given])), expected);
 }
 
 #[test]

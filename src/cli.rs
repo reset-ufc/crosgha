@@ -395,7 +395,7 @@ fn scan_remote(
         .filter(|file| called_actions.contains(&file.path))
     {
         let findings = called_findings(file, &settings)?;
-        file.inspection.findings.extend(findings);
+        rules::add_called(&mut file.inspection.findings, findings);
     }
     let followed = follower.map_or_else(Followed::default, |github| {
         let roots: Vec<&FileReport> = files.iter().collect();
@@ -598,7 +598,7 @@ fn scan(args: &Args, paths: &[PathBuf], follower: Option<&GitHub>) -> Result<Sca
         },
     );
     for ((position, _), findings) in positions.into_iter().zip(added) {
-        files[position].inspection.findings.extend(findings?);
+        rules::add_called(&mut files[position].inspection.findings, findings?);
     }
     let followed = follower.map_or_else(Followed::default, |github| {
         follow_calls(github, &files, &owners, &mut configs, &mut settings)

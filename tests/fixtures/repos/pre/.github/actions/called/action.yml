@@ -4,3 +4,6 @@ runs:
   using: node24
   pre: setup.js
   main: index.js
+inputs:
+  9bad:
+    description: An input ID that starts with a digit, on a line after `pre`.
