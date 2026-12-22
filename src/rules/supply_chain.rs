@@ -1,7 +1,8 @@
 use yaml_serde::Value;
 
+use super::common::{self, Step};
 use super::shell::{self, Arg, Program, Spec};
-use super::{Finding, Options, Rule, common};
+use super::{Finding, Options, Rule};
 use crate::policy::{Persona, Severity};
 use crate::workflow::Workflow;
 
@@ -1011,6 +1012,262 @@ pub fn typosquatting(workflow: &Workflow) -> Result<Vec<Finding>, String> {
         }
     }
     Ok(findings)
+}
+
+// Release assets need a signature or an attestation that consumers can check. OWASP CICD-SEC-09
+// asks for artifact signing and verification (Sigstore and SLSA are its examples):
+// https://github.com/OWASP/www-project-top-10-ci-cd-security-risks/blob/74b2c790d5512998f232480dde61d4d42fa692ae/CICD-SEC-09-Improper-Artifact-Integrity-Validation.md
+// The tag is `artifact-poisoning`, the taxonomy's tag for artifacts that reach consumers without an
+// integrity check. No tag names a missing signature, so this one is the closest.
+// The SBOM is left out: OpenSSF OSPS-QA-02.02 asks for one with compiled assets only, which the
+// file does not show (https://github.com/ossf/security-baseline/blob/67734b36f91086e3ef187e4e08ee926b5d1c3ac8/baseline/OSPS-QA.yaml#L72).
+pub const UNSIGNED_RELEASE: Rule = Rule {
+    id: "unsigned-release",
+    summary: "Release assets uploaded by a workflow need a signature or an attestation in the same workflow.",
+    tag: "artifact-poisoning",
+    severity: Severity::Warning,
+    persona: Persona::Auditor,
+    equivalents: &[],
+    configurable: false,
+    relational: false,
+};
+
+/// Actions that upload one input's files as release assets, with the separators of that input.
+/// softprops/action-gh-release reads `files` as newline-delimited globs, and ncipollo/release-action
+/// reads `artifacts` as a comma-delimited list, both in their READMEs:
+/// https://github.com/softprops/action-gh-release/blob/81bcb42c54f46a088f17b147b5c05d4110f4e171/README.md#L92
+/// https://github.com/ncipollo/release-action/blob/4197432cf2a5d841d2b2bd8b3dff50ec1284542b/README.md#L20
+/// actions/upload-release-asset takes one required `asset_path` (action.yml line 8), and
+/// svenstaro/upload-release-action one `file`, a local file or a glob (README line 10):
+/// https://github.com/actions/upload-release-asset/blob/ef2adfe8cb8ebfa540930c452c576b3819990faa/action.yml#L8
+/// https://github.com/svenstaro/upload-release-action/blob/29e53e917877a24fad85510ded594ab3c9ca12de/README.md#L10
+const UPLOAD_ACTIONS: &[(&str, &str, &[char])] = &[
+    ("softprops/action-gh-release", "files", &['\n']),
+    ("ncipollo/release-action", "artifacts", &['\n', ',']),
+    ("actions/upload-release-asset", "asset_path", &[]),
+    ("svenstaro/upload-release-action", "file", &[]),
+];
+
+// `gh release create [<tag>] [<files>...]` and `gh release upload <tag> <files>...` in cli/cli at
+// 6fa5b58fbc9b54cb7fd57e63ad6315864467598b: pkg/cmd/release/create/create.go (`Use`, line 82, and
+// the flags, lines 212-224), and pkg/cmd/release/upload/upload.go (`Use`, line 40). The `--repo`
+// flag is persistent, from pkg/cmdutil/repo_override.go line 37.
+const RELEASE_CREATE: Spec = Spec {
+    short: &['F', 'R', 'n', 't'],
+    long: &[
+        "discussion-category",
+        "notes",
+        "notes-file",
+        "notes-start-tag",
+        "repo",
+        "target",
+        "title",
+    ],
+};
+const RELEASE_UPLOAD: Spec = Spec {
+    short: &['R'],
+    long: &["repo"],
+};
+
+// Scorecard's Signed-Releases probe counts these release asset names as signatures
+// (probes/releasesAreSigned/impl.go line 43 at 4c48271472229429091d1e65621856a377c13982), and
+// `*.intoto.jsonl` as SLSA provenance (docs/checks.md line 643 at the same commit).
+const SIGNATURE_EXTENSIONS: &[&str] = &[
+    ".asc",
+    ".minisig",
+    ".sig",
+    ".sign",
+    ".sigstore",
+    ".sigstore.json",
+    ".intoto.jsonl",
+];
+
+/// Steps that sign or attest what they publish, or whose signing a configuration decides. The attest
+/// actions create signed attestations (actions/attest at 8328c6e79c9e5a3aad215ba0398509307198c365,
+/// README lines 11-12; attest-build-provenance at 9d57eef8c06cd9d6b433effeeb7a6a77b3ff94ad, lines
+/// 9-10; attest-sbom, a wrapper of actions/attest, at 4c8abdcbea4a6b66f70fd1169e70af4bf5b13701, line
+/// 10). Sigstore's gh-action-sigstore-python signs files (8e4c09de85da1cf66a669af499d63732eeb28399,
+/// README line 8). GoReleaser signs when its configuration enables signing (goreleaser-action at
+/// b03eb69ccd2fde0f105714b562641f3b8d8850ab, README lines 152-156), and PyPI attests distribution
+/// files by default with Trusted Publishing (pypa/gh-action-pypi-publish at
+/// 291acab77c1c711c0667da4695ad2f428dcf00f3, README lines 118-120). crazy-max/ghaction-import-gpg
+/// imports a signing key (d841757ac5238e3fe43026108ae9f7496cc95157, README line 10), so a workflow
+/// that imports one signs somewhere. The file cannot show whether those configurations or keys
+/// are used, so these steps count as signers.
+const SIGNERS: &[&str] = &[
+    "actions/attest",
+    "actions/attest-build-provenance",
+    "actions/attest-sbom",
+    "sigstore/gh-action-sigstore-python",
+    "goreleaser/goreleaser-action",
+    "pypa/gh-action-pypi-publish",
+    "crazy-max/ghaction-import-gpg",
+];
+
+/// Whether `script` runs a command that signs files or attests them. `gpg` signs with `--sign`,
+/// `--clearsign`, or `--detach-sign` (`-s` or `-b`), and accepts an unambiguous abbreviation of a
+/// long option: `--detach-sig` and `--detach-si` both sign, as `gpg` 2.4.4 showed (the manual's
+/// text on abbreviations: gpg/gnupg a17cd7e9089bb4b89cb0edc5731778c4d1906a0f, doc/gpg.texi lines
+/// 137-162 and 4181-4183). `cosign sign-blob` and `cosign attest-blob` sign files and attest them
+/// (sigstore/cosign f3f035b91096657a55e06b250a0c60218b92c76d, doc/cosign_attest-blob.md).
+/// `minisign -S` signs files (jedisct1/minisign 96eba7c33b85d3861f8a2be532ec8dca65c382b7,
+/// share/man/man1/minisign.1 line 46). `codesign --sign` signs code (keith/xcode-man-pages
+/// c69a3ad8c757ab11c521842ba21c0b1620869c02, docs/codesign.1.html line 314). `signtool sign`
+/// (MicrosoftDocs/win32 bc82a65f74ef2c4f2f44a3d7db5f7cfebfdc3583, desktop-src/SecCrypto/signtool.md
+/// line 40), `apksigner sign` (https://developer.android.com/tools/apksigner), and `jarsigner`,
+/// which signs unless given `-verify` (https://docs.oracle.com/en/java/javase/21/docs/specs/man/jarsigner.html),
+/// sign too. `goreleaser release` runs the release, which signs when the configuration enables it
+/// (goreleaser/goreleaser 241b44bb91dbdcf324efc717386aa976de7b05cf, cmd/release.go line 48;
+/// www/content/customization/sign/sign.md). `npm publish` generates provenance with Trusted
+/// Publishing or the `provenance` option (npm/cli 7acc37758c66bd6c7fb04d80e21b61c2e886a71a,
+/// workspaces/config/lib/definitions/definitions.js lines 2007-2019). `cosign sign` signs images,
+/// not files, so it does not count.
+fn signs(script: &str) -> bool {
+    shell::commands(script).iter().any(|command| {
+        shell::program(&command.words).is_some_and(|program| match program.name {
+            "gpg" | "gpg2" => gpg_signs(program.args),
+            "cosign" => program
+                .args
+                .iter()
+                .any(|word| matches!(*word, "sign-blob" | "attest-blob")),
+            "minisign" => shell::args(program.args, &shell::Spec::NONE)
+                .any(|arg| matches!(arg, Arg::Short('S', _))),
+            "codesign" => shell::args(program.args, &shell::Spec::NONE)
+                .any(|arg| matches!(arg, Arg::Short('s', _) | Arg::Long("sign", _))),
+            "signtool" | "apksigner" => program.args.first().copied() == Some("sign"),
+            "jarsigner" => !program.args.contains(&"-verify"),
+            "goreleaser" => program.args.first().copied() == Some("release"),
+            "npm" => program.args.first().copied() == Some("publish"),
+            _ => false,
+        })
+    })
+}
+
+/// Whether `args` of `gpg` sign: a short `-s` or `-b` in any cluster, or a long option that names a
+/// signature, including an abbreviation of `detach-sign` of at least `detach-s`.
+fn gpg_signs(args: &[&str]) -> bool {
+    shell::args(args, &shell::Spec::NONE).any(|arg| match arg {
+        Arg::Short(letter, _) => matches!(letter, 's' | 'b'),
+        Arg::Long(name, _) => {
+            matches!(name, "sign" | "clearsign" | "clear-sign")
+                || (name.len() >= "detach-s".len() && "detach-sign".starts_with(name))
+        }
+        Arg::Operand(_) => false,
+    })
+}
+
+/// Whether a file name is nothing but `${{ }}` expressions, which proves no file is uploaded.
+fn only_expressions(name: &str) -> bool {
+    let mut rest = name.trim();
+    while !rest.is_empty() {
+        let Some(after) = rest.strip_prefix("${{") else {
+            return false;
+        };
+        let Some(end) = after.find("}}") else {
+            return false;
+        };
+        rest = after[end + 2..].trim_start();
+    }
+    true
+}
+
+/// The publisher that `step` uploads release assets with, and the file names it uploads that are
+/// not nothing but expressions. A name with text and an expression, such as
+/// `dist/app-${{ github.ref_name }}.tar.gz`, counts. `None` when the step uploads no such name.
+/// For `gh release create`, the tag is optional, so a single operand may be a file and is not
+/// counted.
+fn upload_of<'a>(step: &Step<'a>) -> Option<(String, Vec<&'a str>)> {
+    let names: (String, Vec<&'a str>) = if step.uses().is_some() {
+        let (action, input, separators) = UPLOAD_ACTIONS
+            .iter()
+            .find(|(action, ..)| step.uses_action(action))?;
+        let names = step
+            .input_str(input)?
+            .split(|c| separators.contains(&c))
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .collect();
+        ((*action).to_owned(), names)
+    } else {
+        let commands = shell::commands(step.run()?);
+        commands.iter().find_map(|command| {
+            let program = shell::program(&command.words)?;
+            if program.name != "gh" {
+                return None;
+            }
+            let [release, sub, rest @ ..] = program.args else {
+                return None;
+            };
+            let spec = match (*release, *sub) {
+                ("release", "create") => &RELEASE_CREATE,
+                ("release", "upload") => &RELEASE_UPLOAD,
+                _ => return None,
+            };
+            let names = shell::args(rest, spec)
+                .filter_map(|arg| match arg {
+                    Arg::Operand(word) => Some(word),
+                    _ => None,
+                })
+                .skip(1)
+                .collect();
+            Some((format!("gh release {sub}"), names))
+        })?
+    };
+    let (publisher, names) = names;
+    let files: Vec<&str> = names
+        .into_iter()
+        .filter(|name| !only_expressions(name))
+        .collect();
+    (!files.is_empty()).then_some((publisher, files))
+}
+
+/// Release uploads with no signing or attesting step anywhere in the workflow file, one finding per
+/// uploading step. A signature file in an upload's names signs the release. A job that calls a
+/// reusable workflow, or a step that calls a local action (`./`), may sign in a file this scan
+/// does not read, so the whole workflow gets no finding then.
+pub fn unsigned_release(workflow: &Workflow) -> Result<Vec<Finding>, String> {
+    let jobs = common::jobs(workflow);
+    if jobs.iter().any(|job| job.get("uses").is_some()) {
+        return Ok(Vec::new());
+    }
+    let steps: Vec<Step> = jobs.iter().flat_map(common::steps).collect();
+    if steps
+        .iter()
+        .any(|step| step.uses().is_some_and(|uses| uses.starts_with("./")))
+    {
+        return Ok(Vec::new());
+    }
+    let uploads: Vec<(&Step, String, Vec<&str>)> = steps
+        .iter()
+        .filter_map(|step| {
+            let (publisher, files) = upload_of(step)?;
+            Some((step, publisher, files))
+        })
+        .collect();
+    let signature_file = uploads.iter().any(|(_, _, files)| {
+        files
+            .iter()
+            .any(|file| SIGNATURE_EXTENSIONS.iter().any(|ext| file.ends_with(ext)))
+    });
+    let signed = signature_file
+        || steps.iter().any(|step| {
+            SIGNERS.iter().any(|action| step.uses_action(action)) || step.run().is_some_and(signs)
+        });
+    if signed {
+        return Ok(Vec::new());
+    }
+    uploads
+        .into_iter()
+        .map(|(step, publisher, _)| {
+            common::finding(
+                workflow,
+                &UNSIGNED_RELEASE,
+                step.anchor(),
+                step.location.clone(),
+                format!("`{publisher}` uploads release assets, but no step in this workflow signs or attests them"),
+            )
+        })
+        .collect()
 }
 
 /// Optimal string alignment distance of exactly one: an insertion, deletion,
