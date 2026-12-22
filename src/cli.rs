@@ -387,9 +387,10 @@ fn scan_remote(
         .iter()
         .filter_map(|path| tree.identity(path))
         .collect();
-    let called = inspect_remote(&tree, &workflows, &settings, &mut found).concat();
+    let mut runs = rules::RunNodes::new();
+    let called = inspect_remote(&tree, &workflows, &settings, &mut found, &mut runs).concat();
     let called_actions = tree::actions(&tree, called, &mut seen, |paths| {
-        inspect_remote(&tree, paths, &settings, &mut found)
+        inspect_remote(&tree, paths, &settings, &mut found, &mut runs)
     })?;
     for file in files
         .iter_mut()
@@ -417,7 +418,7 @@ fn scan_remote(
     });
     errors.extend(followed.errors);
     let mut repository = if tree.entry(".github")? == Some(Entry::Directory) {
-        rules::detect_repository(&tree, &settings)?
+        rules::detect_repository(&tree, &settings, &runs)?
     } else {
         Vec::new()
     };
@@ -447,6 +448,7 @@ fn inspect_remote(
     paths: &[String],
     settings: &policy::Settings,
     found: &mut Found,
+    runs: &mut rules::RunNodes,
 ) -> Vec<Vec<String>> {
     let inspections = engine::parallel_map(paths, |path| {
         let kind = tree::kind(path);
@@ -462,6 +464,11 @@ fn inspect_remote(
             .as_ref()
             .map(|inspection| inspection.local_actions.clone())
             .unwrap_or_default();
+        if let (Ok(inspection), Some(key)) = (&inspected, tree.identity(path))
+            && inspection.kind == Kind::Workflow
+        {
+            runs.insert(key, inspection.run_node.clone());
+        }
         called.push(calls);
         found.add(tree.path(path), None, 0, inspected);
     }
@@ -638,6 +645,16 @@ fn scan(args: &Args, paths: &[PathBuf], follower: Option<&GitHub>) -> Result<Sca
             )
         })
         .collect();
+    let runs: rules::RunNodes = files
+        .iter()
+        .filter(|file| file.inspection.kind == Kind::Workflow)
+        .map(|file| {
+            (
+                filesystem::identity(&file.path),
+                file.inspection.run_node.clone(),
+            )
+        })
+        .collect();
     let mut repository = per_config(
         &github_dirs,
         &mut configs,
@@ -645,7 +662,7 @@ fn scan(args: &Args, paths: &[PathBuf], follower: Option<&GitHub>) -> Result<Sca
         |dirs, settings| {
             engine::parallel_map(dirs, |github| {
                 let root = github.parent().unwrap_or(Path::new("")).to_path_buf();
-                rules::detect_repository(&LocalTree::new(root, &parsed), settings)
+                rules::detect_repository(&LocalTree::new(root, &parsed), settings, &runs)
             })
         },
     );

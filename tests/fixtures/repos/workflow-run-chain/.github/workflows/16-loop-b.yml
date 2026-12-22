@@ -1,0 +1,12 @@
+name: Loop b
+on:
+  workflow_run:
+    workflows: [Loop a]
+    types: [completed]
+permissions: {}
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: make

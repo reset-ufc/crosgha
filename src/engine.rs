@@ -22,6 +22,8 @@ pub struct Inspection {
     pub reusable_uses: Vec<String>,
     /// Actions of other repositories the file's steps call, which `--follow-actions` reads.
     pub calls: Vec<Call>,
+    /// The name and `workflow_run` triggers the repository chain rule reads, taken from this parse.
+    pub run_node: rules::RunNode,
 }
 
 /// Parses `source` as `kind` and runs the rules that read that kind of file, wherever the source
@@ -37,6 +39,7 @@ pub fn inspect(
     let findings = rules::detect_all(&workflow, settings, file)?;
     let local_actions = rules::local_actions(&workflow);
     let reusable_uses = rules::reusable_uses(&workflow);
+    let run_node = rules::workflow_run_node(&workflow);
     let calls = match settings.calls {
         Calls::Collect => rules::calls(&workflow)?,
         Calls::Skip => Vec::new(),
@@ -55,6 +58,7 @@ pub fn inspect(
         local_actions,
         reusable_uses,
         calls,
+        run_node,
     })
 }
 

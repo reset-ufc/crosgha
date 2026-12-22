@@ -1,0 +1,12 @@
+name: Ping
+on:
+  workflow_run:
+    workflows: [Pong]
+    types: [completed]
+permissions: {}
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: make

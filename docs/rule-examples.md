@@ -4525,3 +4525,158 @@ Repository Actions settings must not grant write tokens or pull request approval
 
 This rule reads the repository's Actions settings through the GitHub API, so no YAML shows it.
 Its test responses are in `tests/fixtures/online/api.json`.
+
+## `workflow-run-chain`
+
+Workflows chained by workflow_run should stay within three levels, or the deeper ones never run.
+
+**Non-compliant**
+
+`tests/fixtures/repos/workflow-run-chain/.github/workflows/01-build.yml`
+
+```yaml
+name: Build
+on: push
+permissions: {}
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: make
+```
+
+`tests/fixtures/repos/workflow-run-chain/.github/workflows/02-test.yml`
+
+```yaml
+name: Test
+on:
+  workflow_run:
+    workflows: [Build]
+    types: [completed]
+permissions: {}
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: make
+```
+
+`tests/fixtures/repos/workflow-run-chain/.github/workflows/03-package.yml`
+
+```yaml
+name: Package
+on:
+  workflow_run:
+    workflows: [Test]
+    types: [completed]
+permissions: {}
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: make
+```
+
+`tests/fixtures/repos/workflow-run-chain/.github/workflows/04-publish.yml`
+
+```yaml
+name: Publish
+on:
+  workflow_run:
+    workflows: [Package]
+    types: [completed]
+permissions: {}
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: make
+```
+
+`tests/fixtures/repos/workflow-run-chain/.github/workflows/05-notify.yml`
+
+```yaml
+name: Notify
+on:
+  workflow_run:
+    workflows: [Publish]
+    types: [completed]
+permissions: {}
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: make
+```
+
+**Compliant**
+
+`tests/fixtures/repos/workflow-run-chain/.github/workflows/07-lint.yml`
+
+```yaml
+name: Lint
+on: push
+permissions: {}
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: make
+```
+
+`tests/fixtures/repos/workflow-run-chain/.github/workflows/08-scan.yml`
+
+```yaml
+name: Scan
+on:
+  workflow_run:
+    workflows: [Lint]
+    types: [completed]
+permissions: {}
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: make
+```
+
+`tests/fixtures/repos/workflow-run-chain/.github/workflows/09-report.yml`
+
+```yaml
+name: Report
+on:
+  workflow_run:
+    workflows: [Scan]
+    types: [completed]
+permissions: {}
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: make
+```
+
+`tests/fixtures/repos/workflow-run-chain/.github/workflows/10-upload.yml`
+
+```yaml
+name: Upload
+on:
+  workflow_run:
+    workflows: [Report]
+    types: [completed]
+permissions: {}
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: make
+```

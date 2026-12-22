@@ -3,7 +3,7 @@
 aCtions Repair Of miSconfigured GitHub Actions: a Rust CLI and GitHub Action that detects smells in GitHub Actions
 workflows and fixes them deterministically without changing comments or formatting.
 
-- 51 rules cover the smell taxonomy: 43 check workflow or action files, 3 check the repository, and 5 query the GitHub
+- 52 rules cover the smell taxonomy: 43 check workflow or action files, 4 check the repository, and 5 query the GitHub
   API.
 - Output is text, JSON, SARIF 2.1.0, GitHub annotations (the default under `GITHUB_ACTIONS=true`), or brief lines for
   AI agents.

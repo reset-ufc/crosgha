@@ -1,7 +1,7 @@
 # Repository
 
-These two rules read the repository around the workflows: which security tooling it runs, from the files next to the
-workflows, and how its Actions settings are configured, from the GitHub API.
+These rules read the repository around the workflows: which security tooling it runs, from the files next to the
+workflows, how its Actions settings are configured, from the GitHub API, and how its `workflow_run` workflows chain.
 
 ## `missing-security-tooling`
 
@@ -144,3 +144,49 @@ permissions to `read` and leave the pull request approval setting off, which is 
 GitHub. To ignore a finding, see [ignoring findings](../configuration.md#ignoring-findings).
 
 All fixtures for this rule: [examples](../rule-examples.md#repo-org-settings).
+
+## `workflow-run-chain`
+
+Workflows chained by `workflow_run` should stay within three levels, or the deeper ones never run.
+
+| Severity | Persona | Scope | Fix | Equivalent in |
+|---|---|---|---|---|
+| warning | regular | repository | none | none |
+
+**What it reports.** The first workflow of a chain that GitHub never starts, the one at level four, on its `workflow_run`
+trigger. The message names the chain by workflow name, for example `Build -> Test -> Package -> Publish -> Notify`. The
+initial workflow, which another trigger starts, is level zero. A workflow listed in `workflow_run.workflows` is matched by
+its exact `name`, or, when it has no `name`, by its path under `.github/workflows`, the name GitHub displays for it. Every
+workflow with the name is a parent. A workflow that several others name runs when any one of them completes, so it is
+reported only when every chain to it is too long. A cycle ends the walk, so it cannot make a workflow deeper. The rule
+reports nothing when a workflow file cannot be read or parsed, because that file could be a parent of others. Names are
+not patterns, since GitHub documents none for `workflows`. Disable it with `rules.workflow-run-chain.disable`
+([configuration](../configuration.md#config-file)).
+
+**Why it matters.** GitHub's documentation says: "You can't use `workflow_run` to chain together more than three levels of
+workflows. For example, if you attempt to trigger five workflows (named `B` to `F`) to run sequentially after an initial
+workflow `A` has run (that is: `A` → `B` → `C` → `D` → `E` → `F`), workflows `E` and `F` will not be run."
+([events-that-trigger-workflows.md:1210](https://github.com/github/docs/blob/44f009da482ef1470b37ffea456821014d892a1f/content/actions/reference/workflows-and-actions/events-that-trigger-workflows.md#L1210))
+A workflow in a fourth level never runs, so its checks and deploy steps never happen.
+
+**Example.** The fixture repository `tests/fixtures/repos/workflow-run-chain` has five workflows in a chain, and the fifth
+is reported. The last one, `05-notify.yml`, is:
+
+```yaml
+name: Notify
+on:
+  workflow_run:
+    workflows: [Publish]
+    types: [completed]
+permissions: {}
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: make
+```
+
+The fixture also holds the cases that must not be reported: a chain of exactly three levels, a shared name reached from a
+root, a cycle with and without a root, and an unnamed workflow that starts a chain. The test
+`workflow_run_chains_report_only_the_workflow_at_the_fourth_level` asserts the two findings and their messages.
