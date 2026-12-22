@@ -172,8 +172,7 @@ impl GitHub {
     /// or the reference does not exist.
     pub fn commit(&self, slug: &str, reference: &str) -> Result<Option<String>, ApiError> {
         // https://docs.github.com/en/rest/commits/commits#get-a-commit
-        let encoded: Vec<String> = reference.split('/').map(url_segment).collect();
-        let path = format!("/repos/{slug}/commits/{}", encoded.join("/"));
+        let path = format!("/repos/{slug}/commits/{}", url_path(reference));
         let Some(answer) = self.get_raw(&path, "application/vnd.github.sha")? else {
             return Ok(None);
         };
@@ -192,8 +191,7 @@ impl GitHub {
     /// commit `sha`; `None` when there is no such file.
     pub fn contents(&self, slug: &str, sha: &str, path: &str) -> Result<Option<String>, ApiError> {
         // https://docs.github.com/en/rest/repos/contents#get-repository-content
-        let encoded: Vec<String> = path.split('/').map(url_segment).collect();
-        let api_path = format!("/repos/{slug}/contents/{}?ref={sha}", encoded.join("/"));
+        let api_path = format!("/repos/{slug}/contents/{}?ref={sha}", url_path(path));
         self.get_raw(&api_path, "application/vnd.github.raw+json")
     }
 
@@ -273,6 +271,12 @@ impl GitHub {
         }
         Err(error)
     }
+}
+
+/// Percent-encodes a path or a git ref for a URL and keeps its slashes.
+pub fn url_path(path: &str) -> String {
+    let encoded: Vec<String> = path.split('/').map(url_segment).collect();
+    encoded.join("/")
 }
 
 /// Percent-encodes one path segment of a URL.

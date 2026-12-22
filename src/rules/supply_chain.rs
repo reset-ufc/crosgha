@@ -376,7 +376,7 @@ const PIP: Spec = Spec {
 };
 // `subparsers.add_parser("run", ...)` in pypa/pipx `src/pipx/main.py` at
 // de64bcc609ffdf7be84392751e46af0cd0fc5faa.
-const PIPX_RUN: Spec = Spec {
+pub(super) const PIPX_RUN: Spec = Spec {
     short: &['i'],
     long: &[
         "spec",
@@ -440,7 +440,7 @@ const YARN: Spec = Spec {
 };
 // `ToolInstallArgs` and `ToolRunArgs` in astral-sh/uv `crates/uv-cli/src/lib.rs` at
 // 7f396534d58321e60b5ba204151326712d912ece.
-const UV_TOOL: Spec = Spec {
+pub(super) const UV_TOOL: Spec = Spec {
     short: &['p', 'i', 'f', 'c', 'b', 'w', 'P', 'C'],
     long: &[
         "from",

@@ -23,6 +23,7 @@ fixtures.
 | `pwn-request` | `pwn-request` | error | regular | workflow |  |  |  | [examples](rule-examples.md#pwn-request) |
 | `unchecked-comment-actor` | `pwn-request` | warning | regular | workflow |  |  |  | [examples](rule-examples.md#unchecked-comment-actor) |
 | `unchecked-label-actor` | `pwn-request` | note | pedantic | workflow |  |  |  | [examples](rule-examples.md#unchecked-label-actor) |
+| `unchecked-auto-merge` | `pwn-request` | warning | pedantic | workflow |  |  |  | [examples](rule-examples.md#unchecked-auto-merge) |
 | `dangerous-trigger` | `dangerous-trigger` | warning | pedantic | workflow |  | zizmor: `dangerous-triggers` |  | [examples](rule-examples.md#dangerous-trigger) |
 | `unsafe-if-condition` | `unsafe-if-condition` | warning | regular | workflow | steps | zizmor: `bot-conditions`, `unsound-condition`; actionlint: `if-cond`; ghlint: `DoubleCurlyIf` |  | [examples](rule-examples.md#unsafe-if-condition) |
 | `artifact-poisoning` | `artifact-poisoning` | warning | regular | workflow |  |  |  | [examples](rule-examples.md#artifact-poisoning) |
@@ -40,6 +41,7 @@ fixtures.
 | `hardcoded-credentials` | `hardcoded-credentials` | error | regular | workflow | steps | zizmor: `hardcoded-container-credentials`; actionlint: `credentials` |  | [examples](rule-examples.md#hardcoded-credentials) |
 | `persist-credentials` | `persist-credentials` | warning | regular | workflow | steps | zizmor: `artipacked` |  | [examples](rule-examples.md#persist-credentials) |
 | `oidc-misconfig` | `oidc-misconfig` | warning | pedantic | workflow |  |  |  | [examples](rule-examples.md#oidc-misconfig) |
+| `unprotected-deployment` | `repo-org-settings` | warning | auditor | workflow |  |  |  | [examples](rule-examples.md#unprotected-deployment) |
 | `runtime-monitoring` | `runtime-monitoring` | note | auditor | workflow |  |  |  | [examples](rule-examples.md#runtime-monitoring) |
 | `runner-versioning` | `runner-versioning` | note | pedantic | workflow |  |  |  | [examples](rule-examples.md#runner-versioning) |
 | `missing-timeout` | `missing-timeout` | note | pedantic | workflow |  | ghlint: `MissingJobTimeout` |  | [examples](rule-examples.md#missing-timeout) |
@@ -69,6 +71,7 @@ fixtures.
 | `impostor-commit` | `typosquatting/impostor-commit` | error | regular | online | steps | zizmor: `impostor-commit` |  | [examples](rule-examples.md#impostor-commit) |
 | `archived-action` | `untrusted-3rd-party-action` | warning | regular | online | steps | zizmor: `archived-uses` |  | [examples](rule-examples.md#archived-action) |
 | `missing-release-cooldown` | `missing-release-cooldown` | note | pedantic | repository |  | zizmor: `dependabot-cooldown` | yes | [examples](rule-examples.md#missing-release-cooldown) |
+| `unlocked-action` | `unpinned-action` | warning | regular | repository |  |  |  | [examples](rule-examples.md#unlocked-action) |
 | `missing-security-tooling` | `missing-security-tooling` | note | auditor | repository |  |  |  | [examples](rule-examples.md#missing-security-tooling) |
 | `repo-org-settings` | `repo-org-settings` | warning | pedantic | repository |  |  |  | [examples](rule-examples.md#repo-org-settings) |
 | `workflow-run-chain` | `syntax/schema-validity` | warning | regular | repository |  |  |  | [examples](rule-examples.md#workflow-run-chain) |

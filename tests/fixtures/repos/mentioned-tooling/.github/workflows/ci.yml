@@ -1,5 +1,6 @@
 name: CI
 # TODO: add github/codeql-action/analyze, actions/dependency-review-action, and ossf/scorecard-action.
+# TODO: add gitleaks/gitleaks-action, zizmorcore/zizmor-action, and trufflehog git.
 on:
   push:
     branches: [main]
@@ -12,6 +13,9 @@ jobs:
       security-events: write
     steps:
       - run: echo "see https://github.com/ossf/scorecard-action"
+      - run: echo "trufflehog git and gitleaks dir are next"
+      # `--version` prints the version and scans nothing.
+      - run: gitleaks --version
       - uses: github/codeql-action/upload-sarif@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
         with:
           sarif_file: results.sarif

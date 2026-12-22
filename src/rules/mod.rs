@@ -1,6 +1,8 @@
 mod action_metadata;
+mod auto_merge;
 pub(crate) mod common;
 mod correctness;
+mod deployment;
 mod deprecation;
 mod env_injection;
 mod error_suppression;
@@ -256,6 +258,7 @@ const REGISTRY: &[(&Rule, Detect, Reads)] = &[
         trigger_actor::label_actor,
         Reads::Workflow,
     ),
+    (&auto_merge::RULE, auto_merge::detect, Reads::Workflow),
     (
         &injection::DANGEROUS_TRIGGER,
         injection::dangerous_trigger,
@@ -336,6 +339,7 @@ const REGISTRY: &[(&Rule, Detect, Reads)] = &[
         Reads::Steps,
     ),
     (&permissions::OIDC, permissions::oidc, Reads::Workflow),
+    (&deployment::RULE, deployment::detect, Reads::Workflow),
     // Runner
     (&runner::MONITORING, runner::monitoring, Reads::Workflow),
     (&runner::VERSIONING, runner::versioning, Reads::Workflow),
@@ -460,7 +464,7 @@ const OFFLINE: &[(&Rule, Detect, Reads)] =
 
 const REPOSITORY: &[(&Rule, RepositoryDetect)] = &[
     (&repository::COOLDOWN, repository::cooldown),
-    (&repository::TOOLING, repository::tooling),
+    (&repository::UNLOCKED, repository::unlocked),
 ];
 
 /// Checks that state github.com facts (retired hosted-runner images, service shutdowns, the
@@ -497,6 +501,8 @@ pub fn all() -> impl Iterator<Item = (&'static Rule, &'static str)> {
     files
         .chain(ONLINE.iter().map(|(rule, ..)| (*rule, "online")))
         .chain(REPOSITORY.iter().map(|(rule, _)| (*rule, "repository")))
+        // TOOLING runs from `detect_repository`, not from the table.
+        .chain([(&repository::TOOLING, "repository")])
         .chain([(&online::SETTINGS, "repository")])
         .chain([(&repository::WORKFLOW_RUN_CHAIN, "repository")])
         .filter(move |(rule, _)| {
@@ -570,12 +576,29 @@ pub fn detect_settings(
     }
 }
 
+/// Whether GitHub's secret scanning is enabled for `repository`, as the API reports it. Without a token the
+/// answer is unknown, so `false`.
+pub fn detect_secret_scanning(
+    repository: &str,
+    settings: &Settings,
+) -> Result<bool, crate::github::ApiError> {
+    match &settings.github {
+        Some(github) if enabled(&repository::TOOLING, settings) => {
+            online::secret_scanning(github, repository)
+        }
+        _ => Ok(false),
+    }
+}
+
 /// Repository-level rules for `tree`, a repository with a `.github` directory. `runs` holds the chain
-/// facts of the workflows the scan parsed.
+/// facts of the workflows the scan parsed, `secret_scanning` whether GitHub's secret scanning is enabled, and
+/// `repository` its `owner/name`, when the scan knows it.
 pub fn detect_repository(
     tree: &dyn Tree,
     settings: &Settings,
     runs: &RunNodes,
+    secret_scanning: bool,
+    repository: Option<&str>,
 ) -> Result<Vec<Located>, String> {
     let mut found = Vec::new();
     for (rule, detect) in REPOSITORY {
@@ -587,12 +610,25 @@ pub fn detect_repository(
             )?);
         }
     }
+    if enabled(&repository::TOOLING, settings) {
+        found.extend(repository::tooling(tree, secret_scanning)?);
+        found.extend(repository::policy(
+            tree,
+            settings.github.as_ref(),
+            repository,
+        )?);
+    }
     if enabled(&repository::WORKFLOW_RUN_CHAIN, settings) {
         found.extend(repository::workflow_run_chains(
             tree,
             runs,
             settings.ignores,
         )?);
+    }
+    if let Some(github) = &settings.github
+        && enabled(&online::IMPOSTOR, settings)
+    {
+        found.extend(online::impostor_lockfile(tree, github)?);
     }
     Ok(finish_located(found, settings))
 }

@@ -38,20 +38,39 @@ fn missing_release_cooldown_and_missing_security_tooling_check_the_repository() 
     assert_eq!(cooldown.len(), 2, "{insecure}");
     assert!(cooldown[0].1.contains("dependabot.yml:9:"), "{insecure}");
     assert!(cooldown[1].1.contains("dependabot.yml:13:"), "{insecure}");
+    // Offline, the owner's `.github` default is not read, and the SECURITY.md gap says so. CodeQL and dependency
+    // review run, but the language list leaves workflows out and the review checks no license. Super-Linter runs the
+    // workflow linters while its GitLeaks is switched off.
     let tooling = diagnostics(&insecure, "missing-security-tooling");
-    assert_eq!(tooling.len(), 3, "{insecure}");
-    for tool in ["CodeQL", "dependency review", "OpenSSF Scorecard"] {
+    assert_eq!(tooling.len(), 6, "{insecure}");
+    for tool in [
+        "OpenSSF Scorecard",
+        "secret scanner",
+        "license check",
+        "does not analyze workflows",
+    ] {
         assert!(
             tooling.iter().any(|(header, _)| header.contains(tool)),
             "{tool}: {insecure}"
         );
     }
+    assert!(
+        tooling.iter().any(|(header, _)| header.contains(
+            "SECURITY.md (looked in .github, the root, and docs; the owner's .github repository was not read)"
+        )),
+        "{insecure}"
+    );
+    assert!(
+        tooling.iter().any(|(header, _)| header
+            .contains("code owners for .github/workflows (looked in .github, the root, and docs)")),
+        "{insecure}"
+    );
 
-    // Comments, scripts, and another tool's SARIF upload name the scanners without running them.
+    // Comments, scripts, a `--version` run, and another tool's SARIF upload name the scanners without running them.
     // Renovate reads `.renovaterc.json5`, so updates are automated.
     let mentioned = scan("mentioned-tooling");
     let tooling = diagnostics(&mentioned, "missing-security-tooling");
-    assert_eq!(tooling.len(), 3, "{mentioned}");
+    assert_eq!(tooling.len(), 7, "{mentioned}");
     assert!(
         !mentioned.contains("automated dependency updates"),
         "{mentioned}"
@@ -83,6 +102,291 @@ fn missing_release_cooldown_and_missing_security_tooling_check_the_repository() 
         !hardened.contains("[missing-security-tooling]"),
         "{hardened}"
     );
+}
+
+/// Scans a copy of the fixture `repository` with the auditor persona and no API. `remove` deletes files, and
+/// `write` creates or replaces them, both by path from the repository root.
+fn scan_copy(label: &str, repository: &str, remove: &[&str], write: &[(&str, &str)]) -> String {
+    let temp = TempDir::new(label);
+    let copy = temp.join(repository);
+    copy_tree(&fixture(&format!("repos/{repository}")), &copy);
+    for path in remove {
+        fs::remove_file(copy.join(path)).unwrap();
+    }
+    for (path, text) in write {
+        let file = copy.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    }
+    let output = bin()
+        .args(["--persona", "auditor", "--offline", "--fail-on", "none"])
+        .arg(copy.join(".github/workflows"))
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap()
+}
+
+/// Each step is the only one of its repository, so each form is recognized, or not, on its own.
+#[test]
+fn a_step_that_runs_a_scanner_closes_the_gap_of_its_kind() {
+    const NONE: &[&str] = &[];
+    const SECRET: &[&str] = &["secret scanner"];
+    const WORKFLOW: &[&str] = &["GitHub Actions scanner"];
+    const BOTH: &[&str] = &["secret scanner", "GitHub Actions scanner"];
+    let sha = "a".repeat(40);
+    let cases = [
+        ("uses: GitGuardian/ggshield-action@SHA", SECRET),
+        ("uses: zricethezav/gitleaks-action@SHA", SECRET),
+        (
+            "run: gitleaks --config .gitleaks.toml detect --redact",
+            SECRET,
+        ),
+        ("run: trufflehog github --org example", SECRET),
+        ("run: gitleaks version", NONE),
+        ("uses: github/super-linter/slim@SHA", BOTH),
+        ("uses: docker://rhysd/actionlint:latest", WORKFLOW),
+        ("uses: docker://rhysd/actionlint:1.7.7@sha256:SHA", WORKFLOW),
+        ("uses: docker://rhysd/actionlint-other:latest", NONE),
+        ("uses: reviewdog/action-actionlint@SHA", WORKFLOW),
+        ("run: uvx zizmor@1.2.3 --format plain .", WORKFLOW),
+        ("run: uvx --from zizmor==1.2.3 zizmor .", WORKFLOW),
+        ("run: uvx ruff check zizmor", NONE),
+        (
+            "run: pipx run --pip-args='--constraint=pins.txt' zizmor .",
+            WORKFLOW,
+        ),
+        ("run: uv tool run zizmor .", WORKFLOW),
+        ("run: uv run --group lint zizmor .", WORKFLOW),
+        ("run: uv run zizmor --version", NONE),
+        ("run: pip install zizmor", NONE),
+        ("run: poutine analyze_local .", WORKFLOW),
+        (
+            "run: ${{ steps.get_actionlint.outputs.executable }} -color",
+            WORKFLOW,
+        ),
+        ("run: ${{ steps.tool.outputs.executable }} -color", NONE),
+    ];
+    for (step, found) in cases {
+        let step = step.replace("SHA", &sha);
+        let workflow = format!(
+            "on: [push]\njobs:\n  scan:\n    runs-on: ubuntu-24.04\n    steps:\n      - {step}\n"
+        );
+        let report = scan_copy(
+            "scanner-step",
+            "missing-security-tooling",
+            &[],
+            &[(".github/workflows/ci.yml", &workflow)],
+        );
+        let gaps = diagnostics(&report, "missing-security-tooling");
+        for kind in BOTH {
+            let missing = gaps.iter().any(|(header, _)| header.contains(kind));
+            assert_eq!(missing, !found.contains(kind), "{step}: {kind}\n{report}");
+        }
+    }
+}
+
+/// Whether the report has the code owners gap of `missing-security-tooling`.
+fn code_owners_gap(report: &str) -> bool {
+    diagnostics(report, "missing-security-tooling")
+        .iter()
+        .any(|(header, _)| header.contains("code owners for .github/workflows"))
+}
+
+/// A CODEOWNERS line gives the workflow an owner when the last line that covers it names one, as the docs
+/// describe. Each case says whether the scan reports no code owners gap.
+#[test]
+fn code_owners_decide_by_the_last_line_that_covers_a_workflow() {
+    let cases = [
+        ("* @owner\n", true),
+        ("/.github/ @owner\n", true),
+        (".github/workflows/security.yml @owner\n", true),
+        ("*.yml @owner\n", true),
+        ("**/workflows/*.yml @owner\n", true),
+        ("/.github/workflows/security.yml @owner # ok @other\n", true),
+        (
+            "/.github/ @owner\n/.github/workflows/security.yml @other\n",
+            true,
+        ),
+        (
+            "/.github/workflows/ @owner\n/.github/workflows/security.yml\n",
+            false,
+        ),
+        (
+            "/.github/workflows/security.yml @owner\n/.github/workflows/security.yml\n",
+            false,
+        ),
+        ("* @owner\n/.github/workflows/\n", false),
+        ("/docs/ @owner\n", false),
+        ("*.md @owner\n", false),
+        ("# only a comment\n", false),
+        // A `!` pattern and an unknown word are not modeled, so the scan reports nothing.
+        ("!/.github/workflows/security.yml @owner\n", true),
+        ("/.github/workflows/security.yml @owner oops\n", true),
+    ];
+    for (text, covered) in cases {
+        let report = scan_copy(
+            "code-owners",
+            "hardened",
+            &[],
+            &[(".github/CODEOWNERS", text)],
+        );
+        assert_eq!(code_owners_gap(&report), !covered, "{text:?}\n{report}");
+    }
+}
+
+/// GitHub reads the first CODEOWNERS file in `.github`, the root, then `docs`, and an earlier file hides the
+/// later ones. A file over 3 MB is not loaded, so it gives no owners.
+#[test]
+fn code_owners_are_read_from_the_first_place_that_has_one() {
+    let report = scan_copy(
+        "code-owners-place",
+        "hardened",
+        &[],
+        &[
+            (".github/CODEOWNERS", "# none\n"),
+            ("CODEOWNERS", "* @owner\n"),
+        ],
+    );
+    assert!(code_owners_gap(&report), "{report}");
+
+    let report = scan_copy(
+        "code-owners-root",
+        "hardened",
+        &[".github/CODEOWNERS"],
+        &[("CODEOWNERS", "* @owner\n")],
+    );
+    assert!(!code_owners_gap(&report), "{report}");
+
+    let report = scan_copy(
+        "code-owners-docs",
+        "hardened",
+        &[".github/CODEOWNERS"],
+        &[("docs/CODEOWNERS", "* @owner\n")],
+    );
+    assert!(!code_owners_gap(&report), "{report}");
+
+    let large = format!("# {}\n* @owner\n", "x".repeat(4 * 1024 * 1024));
+    let report = scan_copy(
+        "code-owners-size",
+        "hardened",
+        &[],
+        &[(".github/CODEOWNERS", large.as_str())],
+    );
+    assert!(code_owners_gap(&report), "{report}");
+}
+
+/// SECURITY.md counts in `.github`, the root, or `docs`, in any letter case. Without one, the gap says that
+/// the owner's `.github` repository was not read, because a scan offline cannot see it.
+#[test]
+fn security_policy_is_read_from_the_places_github_reads() {
+    let security_gap = |report: &str| {
+        diagnostics(report, "missing-security-tooling")
+            .iter()
+            .any(|(header, _)| header.contains("no SECURITY.md"))
+    };
+    for path in ["SECURITY.md", "docs/SECURITY.md", ".github/security.md"] {
+        let report = scan_copy(
+            "security-place",
+            "hardened",
+            &[".github/SECURITY.md"],
+            &[(path, "# Policy\n")],
+        );
+        assert!(!security_gap(&report), "{path}: {report}");
+    }
+
+    let report = scan_copy("security-none", "hardened", &[".github/SECURITY.md"], &[]);
+    assert!(security_gap(&report), "{report}");
+    assert!(
+        report.contains("the owner's .github repository was not read)"),
+        "{report}"
+    );
+}
+
+/// Through the API, the owner's `.github` repository supplies the SECURITY.md of a repository that has none,
+/// for a local scan with `--repository` and for a remote input alike.
+#[test]
+fn security_policy_default_comes_from_the_owner_through_the_api() {
+    let repository = fixture("repos/missing-security-tooling");
+    let (api, _) = github_api(Api::default());
+    let mut local = bin();
+    local
+        .args(["--persona", "auditor", "--fail-on", "none"])
+        .args(["--gh-hostname", &api, "--gh-token", TOKEN])
+        .args(["--repository", "fixture/missing-security-tooling"])
+        .arg(&repository);
+    let local = reported(
+        local,
+        &repository.display().to_string(),
+        "/missing-security-tooling/",
+    );
+    let remote = remote_findings(&api);
+    assert_eq!(remote.findings, local.findings, "{local:#?}");
+    assert!(
+        !remote
+            .findings
+            .iter()
+            .any(|finding| finding.4.contains("SECURITY.md")),
+        "{remote:#?}"
+    );
+    assert!(
+        remote
+            .findings
+            .iter()
+            .any(|finding| finding.4.contains("code owners")),
+        "{remote:#?}"
+    );
+}
+
+/// A 404 for the owner's `.github` repository means there is no default, and the gap says so. Any other
+/// failure says nothing about SECURITY.md.
+#[test]
+fn security_policy_gap_follows_the_owner_answer() {
+    let (api, _) = github_api(Api {
+        failures: &[("/repos/fixture/.github", "404 Not Found", "", "Not Found")],
+        ..Api::default()
+    });
+    let remote = remote_findings(&api);
+    assert!(
+        remote.findings.iter().any(|finding| finding.4.contains(
+            "SECURITY.md (looked in .github, the root, and docs, and the owner's .github repository)"
+        )),
+        "{remote:#?}"
+    );
+
+    let (api, _) = github_api(Api {
+        failures: &[(
+            "/repos/fixture/.github",
+            "500 Internal Server Error",
+            "",
+            "Server Error",
+        )],
+        ..Api::default()
+    });
+    let remote = remote_findings(&api);
+    assert!(
+        !remote
+            .findings
+            .iter()
+            .any(|finding| finding.4.contains("SECURITY.md")),
+        "{remote:#?}"
+    );
+}
+
+/// Scans the fixture `missing-security-tooling` as the remote input `fixture/missing-security-tooling` with a
+/// token, through the fake API at `api`.
+fn remote_findings(api: &str) -> Reported {
+    let mut remote = bin();
+    remote
+        .args(["--persona", "auditor", "--fail-on", "none"])
+        .args(["--gh-hostname", api, "--gh-token", TOKEN])
+        .arg("fixture/missing-security-tooling");
+    let prefix = format!("fixture/missing-security-tooling@{COMMIT}:");
+    reported(remote, &prefix, &prefix)
 }
 
 #[test]
@@ -602,6 +906,31 @@ fn a_remote_repository_checks_its_own_actions_settings() {
     );
 }
 
+/// An enabled GitHub secret scanning replaces the secret scanner note. A disabled one, and a response without the
+/// `security_and_analysis` block that a token without admin access gets, keep it.
+#[test]
+fn github_secret_scanning_stands_in_for_a_secret_scanner_workflow() {
+    let (api, _) = github_api(Api::default());
+    let repository = fixture("repos/insecure");
+    let secret_notes = |name: &str| {
+        let mut command = bin();
+        command
+            .args(["--persona", "auditor", "--fail-on", "none"])
+            .args(["--gh-hostname", &api, "--gh-token", TOKEN])
+            .args(["--repository", name])
+            .arg(&repository);
+        let scanned = reported(command, &repository.display().to_string(), "/insecure/");
+        scanned
+            .findings
+            .iter()
+            .filter(|finding| finding.4.contains("secret scanner"))
+            .count()
+    };
+    assert_eq!(secret_notes("example/secret-on"), 0);
+    assert_eq!(secret_notes("example/secret-off"), 1);
+    assert_eq!(secret_notes("example/no-block"), 1);
+}
+
 /// GitHub truncates a recursive tree over 100,000 entries or 7 MB. The scan then lists, one
 /// request each, only the directories its lookups need, and reports what the full tree reports.
 #[test]
@@ -766,4 +1095,103 @@ fn workflow_run_chains_report_only_the_workflow_at_the_fourth_level() {
         assert!(path.ends_with(file), "{path}");
         assert_eq!(message, text);
     }
+}
+
+/// `unlocked-action` reports only a step of an onboarded workflow whose action the lockfile does not list for
+/// that workflow. The fixture's other steps, a sub-path action of a listed repository, a workflow the lockfile
+/// does not list, a reusable workflow call, a local action, and a container image are not reported.
+#[test]
+fn unlocked_action_reports_only_onboarded_steps_missing_from_the_lockfile() {
+    let output = bin()
+        .args(["--persona", "auditor", "--offline", "--fail-on", "none"])
+        .arg(fixture("repos/unlocked-action"))
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let unlocked = diagnostics(&stdout, "unlocked-action");
+    assert_eq!(unlocked.len(), 1, "{stdout}");
+    assert!(
+        unlocked[0]
+            .0
+            .contains("`actions/setup-node@v4` is not in the list of this workflow in `.github/workflows/actions.lock`"),
+        "{stdout}"
+    );
+    assert!(unlocked[0].1.contains("ci.yml:"), "{stdout}");
+}
+
+/// A lockfile that does not parse is one finding that names the file. No step is reported from it.
+#[test]
+fn an_unreadable_lockfile_is_one_finding() {
+    let temp = TempDir::new("unreadable-lockfile");
+    copy_tree(&fixture("repos/unlocked-action"), &temp);
+    fs::write(
+        temp.join(".github/workflows/actions.lock"),
+        "workflows: [\n",
+    )
+    .unwrap();
+    let output = bin()
+        .args(["--persona", "auditor", "--offline", "--fail-on", "none"])
+        .arg(&*temp)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let unlocked = diagnostics(&stdout, "unlocked-action");
+    assert_eq!(unlocked.len(), 1, "{stdout}");
+    assert!(
+        unlocked[0]
+            .0
+            .contains("`.github/workflows/actions.lock` cannot be read"),
+        "{stdout}"
+    );
+    assert!(unlocked[0].1.contains("actions.lock:"), "{stdout}");
+}
+
+/// `impostor-commit` checks each commit of the lockfile against the ref it was resolved from. The fake API
+/// reports `main...2222…` as diverged, and the tags of `actions/checkout` do not hold that commit.
+#[test]
+fn impostor_commit_checks_the_commits_of_the_lockfile() {
+    let temp = TempDir::new("impostor-lockfile");
+    fs::create_dir_all(temp.join(".github/workflows")).unwrap();
+    fs::write(
+        temp.join(".github/workflows/ci.yml"),
+        "name: CI\non: push\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n    steps:\n      - run: make\n",
+    )
+    .unwrap();
+    fs::write(
+        temp.join(".github/workflows/actions.lock"),
+        "version: 'v0.0.3'\nworkflows:\n    '.github/workflows/ci.yml':\n        - 'actions/checkout@main'\ndependencies:\n    'actions/checkout@main':\n        ref: 'main'\n        commit: 'sha1-2222222222222222222222222222222222222222'\n        owner_id: 44036562\n        repo_id: 197814629\n",
+    )
+    .unwrap();
+    let (api, _) = github_api(Api::default());
+    let output = bin()
+        .args([
+            "--persona",
+            "auditor",
+            "--fail-on",
+            "none",
+            "--no-config",
+            "--gh-token",
+            TOKEN,
+            "--gh-hostname",
+            &api,
+        ])
+        .arg(&*temp)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let impostor = diagnostics(&stdout, "impostor-commit");
+    assert_eq!(impostor.len(), 1, "{stdout}");
+    assert!(
+        impostor[0]
+            .0
+            .contains("is not on main or a tag of actions/checkout"),
+        "{stdout}"
+    );
+    assert!(impostor[0].1.contains("actions.lock:"), "{stdout}");
 }

@@ -418,7 +418,8 @@ fn scan_remote(
     });
     errors.extend(followed.errors);
     let mut repository = if tree.entry(".github")? == Some(Entry::Directory) {
-        rules::detect_repository(&tree, &settings, &runs)?
+        let secret = secret_scanning(rules::detect_secret_scanning(slug, &settings), &mut errors);
+        rules::detect_repository(&tree, &settings, &runs, secret, Some(slug))?
     } else {
         Vec::new()
     };
@@ -473,6 +474,22 @@ fn inspect_remote(
         found.add(tree.path(path), None, 0, inspected);
     }
     called
+}
+
+/// Whether GitHub's secret scanning is enabled, which `missing-security-tooling` accepts in place of a workflow. A
+/// read the token may not make is unknown and says nothing, so the offline result stands; any other failure makes
+/// the scan incomplete, as for `repo-org-settings`.
+fn secret_scanning(checked: Result<bool, ApiError>, errors: &mut Vec<RunError>) -> bool {
+    match checked {
+        Ok(enabled) => enabled,
+        Err(error) if error.denied() => false,
+        Err(error) => {
+            let message = format!("secret scanning was not read: {error}");
+            report::warning(format_args!("{message}; the scan is incomplete"));
+            errors.push(RunError::Skipped(message));
+            false
+        }
+    }
 }
 
 /// Adds the findings of `repo-org-settings`, or says why it was skipped. Reading Actions settings
@@ -655,17 +672,43 @@ fn scan(args: &Args, paths: &[PathBuf], follower: Option<&GitHub>) -> Result<Sca
             )
         })
         .collect();
-    let mut repository = per_config(
+    // `--repository` names the one repository of the local inputs, so it is not read for several.
+    let named = args
+        .repository
+        .as_deref()
+        .filter(|_| github_dirs.len() == 1);
+    // Each config group reads secret scanning with its own settings, so a directory's `missing-security-tooling`
+    // follows its config.
+    let secret_reads = per_config(
         &github_dirs,
         &mut configs,
         &mut settings,
         |dirs, settings| {
-            engine::parallel_map(dirs, |github| {
-                let root = github.parent().unwrap_or(Path::new("")).to_path_buf();
-                rules::detect_repository(&LocalTree::new(root, &parsed), settings, &runs)
-            })
+            dirs.iter()
+                .map(|_| named.map(|name| rules::detect_secret_scanning(name, settings)))
+                .collect()
         },
     );
+    let secrets: Vec<((PathBuf, bool), usize)> = github_dirs
+        .iter()
+        .zip(secret_reads)
+        .map(|((github, owner), read)| {
+            let secret = read.is_some_and(|checked| secret_scanning(checked, &mut errors));
+            ((github.clone(), secret), *owner)
+        })
+        .collect();
+    let mut repository = per_config(&secrets, &mut configs, &mut settings, |dirs, settings| {
+        engine::parallel_map(dirs, |(github, secret)| {
+            let root = github.parent().unwrap_or(Path::new("")).to_path_buf();
+            rules::detect_repository(
+                &LocalTree::new(root, &parsed),
+                settings,
+                &runs,
+                *secret,
+                named,
+            )
+        })
+    });
     repository.extend(per_config(
         &dependabot,
         &mut configs,
@@ -960,7 +1003,7 @@ fn add_reusable(
     needed.dedup();
     let parsed: HashMap<usize, Workflow> = {
         let shared: &[FileReport] = files;
-        let parsed = engine::parallel_map(&needed, |&position| {
+        let parsed = engine::compute_map(&needed, |&position| {
             let file = &shared[position];
             file.inspection
                 .kind
