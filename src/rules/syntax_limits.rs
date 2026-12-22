@@ -386,15 +386,29 @@ fn excluded_by(axes: &[(&str, &[Value])], entry: &Mapping) -> u64 {
 /// https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax
 fn option_problems(job: &common::Job<'_>) -> Vec<Problem> {
     let mut found = Vec::new();
-    let container = job
+    for (route, options, refused) in option_strings(job) {
+        if let Some(flag) = refused_flag(options, refused) {
+            found.push((route, job.location(), refused_message(flag)));
+        }
+    }
+    found
+}
+
+/// The `options` of a job's container and of each service, with the route of the key and the flags
+/// GitHub refuses there. The `privileged-container` rule reads the same values.
+pub(super) fn option_strings<'a>(
+    job: &common::Job<'a>,
+) -> Vec<(Route<'static>, &'a str, &'static [&'static str])> {
+    let mut found = Vec::new();
+    if let Some(options) = job
         .get("container")
         .and_then(|container| container.get("options"))
-        .and_then(Value::as_str);
-    if let Some(flag) = container.and_then(|options| refused_flag(options, &CONTAINER_REFUSED)) {
+        .and_then(Value::as_str)
+    {
         found.push((
             job.route.with_key("container").with_key("options"),
-            job.location(),
-            refused_message(flag),
+            options,
+            &CONTAINER_REFUSED[..],
         ));
     }
     for (name, service) in job
@@ -409,16 +423,14 @@ fn option_problems(job: &common::Job<'_>) -> Vec<Problem> {
         ) else {
             continue;
         };
-        if let Some(flag) = refused_flag(options, &SERVICE_REFUSED) {
-            found.push((
-                job.route
-                    .with_key("services")
-                    .with_key(name.to_owned())
-                    .with_key("options"),
-                job.location(),
-                refused_message(flag),
-            ));
-        }
+        found.push((
+            job.route
+                .with_key("services")
+                .with_key(name.to_owned())
+                .with_key("options"),
+            options,
+            &SERVICE_REFUSED[..],
+        ));
     }
     found
 }
@@ -429,10 +441,56 @@ fn refused_flag<'a>(options: &str, flags: &[&'a str]) -> Option<&'a str> {
     if options.contains("${{") {
         return None;
     }
-    options.split_whitespace().find_map(|option| {
-        let name = option.split('=').next()?;
+    option_words(options)?.iter().find_map(|word| {
+        let name = word.split('=').next()?;
         flags.iter().find(|flag| **flag == name).copied()
     })
+}
+
+/// The words of `options` as Docker receives them. The runner joins the options into one argument
+/// string and starts `docker` with it, and .NET splits that string on spaces and tabs, where
+/// double quotes group text and are removed:
+/// https://github.com/actions/runner/blob/55f52e57985ab40b2bce0e5747564787525abaae/src/Runner.Worker/Container/DockerCommandManager.cs#L393-L408
+/// https://github.com/actions/runner/blob/55f52e57985ab40b2bce0e5747564787525abaae/src/Runner.Sdk/ProcessInvoker.cs#L228
+/// https://github.com/dotnet/runtime/blob/9672aebc2112003a927af88b3090b1c9ad58c91b/src/libraries/System.Diagnostics.Process/src/System/Diagnostics/ProcessUtils.Unix.cs#L407-L499
+/// Only the text before the first `${{` is split, and a word that runs into it is dropped, since
+/// the expression can change where that word ends. The result is `None` when a backslash or `""`
+/// needs .NET's escape rules.
+/// ponytail: such a value is skipped rather than split; upgrade by porting the escape rules.
+pub(super) fn option_words(options: &str) -> Option<Vec<String>> {
+    let (literal, cut) = match options.find("${{") {
+        Some(at) => (&options[..at], true),
+        None => (options, false),
+    };
+    if literal.contains('\\') || literal.contains("\"\"") {
+        return None;
+    }
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut started = false;
+    let mut quoted = false;
+    for c in literal.chars() {
+        match c {
+            '"' => {
+                quoted = !quoted;
+                started = true;
+            }
+            ' ' | '\t' if !quoted => {
+                if started {
+                    words.push(std::mem::take(&mut word));
+                    started = false;
+                }
+            }
+            _ => {
+                word.push(c);
+                started = true;
+            }
+        }
+    }
+    if started && !cut {
+        words.push(word);
+    }
+    Some(words)
 }
 
 fn refused_message(flag: &str) -> String {

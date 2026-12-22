@@ -268,6 +268,11 @@ const REGISTRY: &[(&Rule, Detect, Reads)] = &[
         Reads::Workflow,
     ),
     (
+        &permissions::PRIVILEGED,
+        permissions::privileged,
+        Reads::Workflow,
+    ),
+    (
         &token_permissions::RULE,
         token_permissions::detect,
         Reads::Workflow,
