@@ -28,7 +28,7 @@ or `none`; `models` and `vulnerability-alerts` take `read` or `none`; the others
 in a workflow: a file over 500 KB (512000 bytes, since the limits page does not say whether KB is 1000 or 1024 bytes); a
 step `timeout-minutes` that is not a positive integer or exceeds 360; a `$/` reference in `uses` with an `@ref` suffix;
 a matrix that generates more than 256 jobs, counted from its literal axes, `exclude`, and `include` (skipped when any of
-them holds `${{`); `--network` in the `options` of a service or of the container; a cache action `key` longer than 512
+them holds `${{`); `--network` in the `options` of a service, and `--network` or `--entrypoint` in the `options` of the container; a cache action `key` longer than 512
 characters; a branch, tag, or path filter next to its `-ignore` form on the same event; a filter list made only of `!`
 patterns; an unquoted filter pattern that YAML reads as a sequence or a tag; and an `env` value that reads another
 variable of its own map, such as `${{ env.A }}` in `B` next to `A`, unless an outer map also defines `A` or a script of
