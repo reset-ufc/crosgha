@@ -41,7 +41,7 @@ pub fn write(
     match format {
         Format::Text => out.write_all(text(files, repository, errors, fix).as_bytes()),
         Format::Json => write_json(out, files, repository, errors),
-        Format::Sarif => out.write_all(sarif(files, repository, errors).as_bytes()),
+        Format::Sarif => write_sarif(out, files, repository, errors),
         Format::Github => out.write_all(github(files, repository).as_bytes()),
         Format::Agent => out.write_all(agent(files, repository).as_bytes()),
     }
@@ -975,10 +975,17 @@ fn examples(id: &str) -> &'static str {
         .map_or("", |summary| &section[summary..])
 }
 
-/// SARIF 2.1.0 with the fields GitHub code scanning requires:
+/// Writes the SARIF 2.1.0 report to `out`, pretty-printed with a final newline. Results are
+/// serialized one at a time, as `write_json` does. The fields GitHub code scanning requires:
 /// https://docs.github.com/en/code-security/reference/code-scanning/sarif-files/sarif-support
 /// `partialFingerprints` is left to `upload-sarif`, which computes GitHub's line hash.
-pub fn sarif(files: &[FileReport], repository: &[Located], errors: &[RunError]) -> String {
+pub fn write_sarif(
+    out: &mut dyn io::Write,
+    files: &[FileReport],
+    repository: &[Located],
+    errors: &[RunError],
+) -> io::Result<()> {
+    use std::io::Write as _;
     let texts = Texts::new(files, repository);
     let catalog: Vec<&Rule> = rules::all().map(|(rule, _)| rule).collect();
     let descriptors: Vec<Value> = catalog
@@ -1027,75 +1034,9 @@ pub fn sarif(files: &[FileReport], repository: &[Located], errors: &[RunError]) 
             })
         })
         .collect();
-    let results: Vec<Value> = reported(files, repository, &texts)
-        .into_iter()
-        .map(|item| {
-            let finding = item.finding;
-            let index = catalog
-                .iter()
-                .position(|rule| rule.id == finding.rule.id)
-                .unwrap_or_default();
-            let (message, location) = match (item.lines, item.anchor) {
-                (Some(_), _) => {
-                    let (at, prefix) = placed(files, &texts, &item);
-                    (
-                        format!(
-                            "{prefix}{}: {}{}",
-                            finding.location,
-                            finding.message,
-                            via_suffix(&item)
-                        ),
-                        Some(json!({
-                            "artifactLocation": { "uri": artifact_uri(at.path) },
-                            "region": {
-                                "startLine": at.line,
-                                "startColumn": utf16_column(at.lines, at.line, at.column),
-                                "endLine": at.end_line,
-                                "endColumn": utf16_column(at.lines, at.end_line, at.end_column),
-                            },
-                        })),
-                    )
-                }
-                // A repository-wide finding names its directory in the message. GitHub needs a
-                // file location anyway ("At least one location is required for code scanning to
-                // display a result", per the page above), so it points at line 1 of its anchor.
-                (None, anchor) => (
-                    format!(
-                        "{}: {}: {}",
-                        relative(item.path),
-                        finding.location,
-                        finding.message
-                    ),
-                    anchor.map(|(workflow, source)| {
-                        let line = source.lines().next().unwrap_or_default();
-                        json!({
-                            "artifactLocation": { "uri": artifact_uri(workflow) },
-                            "region": {
-                                "startLine": 1,
-                                "startColumn": 1,
-                                "endLine": 1,
-                                "endColumn": line.encode_utf16().count() + 1,
-                            },
-                        })
-                    }),
-                ),
-            };
-            let locations: Vec<Value> = location
-                .into_iter()
-                .map(|location| json!({ "physicalLocation": location }))
-                .collect();
-            json!({
-                "ruleId": finding.rule.id,
-                "ruleIndex": index,
-                "level": finding.severity.as_str(),
-                "message": { "text": message },
-                "locations": locations,
-            })
-        })
-        .collect();
     // Run failures are tool execution notifications, not results.
-    let failures = failures(files, errors);
-    let notifications: Vec<Value> = failures
+    let failed = failures(files, errors);
+    let notifications: Vec<Value> = failed
         .iter()
         .map(|(path, message)| {
             let mut notification = json!({
@@ -1110,27 +1051,206 @@ pub fn sarif(files: &[FileReport], repository: &[Located], errors: &[RunError]) 
             notification
         })
         .collect();
-    let report = json!({
-        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
-        "version": "2.1.0",
-        "runs": [{
-            "tool": {
-                "driver": {
-                    "name": "crosgha",
-                    "version": env!("CARGO_PKG_VERSION"),
-                    "informationUri": env!("CARGO_PKG_REPOSITORY"),
-                    "rules": descriptors,
+    let report = SarifReport {
+        schema: "https://json.schemastore.org/sarif-2.1.0.json",
+        runs: [SarifRun {
+            column_kind: "utf16CodeUnits",
+            invocations: [SarifInvocation {
+                execution_successful: failed.is_empty(),
+                tool_execution_notifications: notifications,
+            }],
+            results: SarifResults {
+                items: reported(files, repository, &texts),
+                catalog: &catalog,
+                files,
+                texts: &texts,
+            },
+            tool: SarifTool {
+                driver: SarifDriver {
+                    information_uri: env!("CARGO_PKG_REPOSITORY"),
+                    name: "crosgha",
+                    rules: descriptors,
+                    version: env!("CARGO_PKG_VERSION"),
                 },
             },
-            "columnKind": "utf16CodeUnits",
-            "invocations": [{
-                "executionSuccessful": failures.is_empty(),
-                "toolExecutionNotifications": notifications,
-            }],
-            "results": results,
         }],
-    });
-    format!("{report:#}\n")
+        version: "2.1.0",
+    };
+    let mut out = BufWriter::new(out);
+    serde_json::to_writer_pretty(&mut out, &report).map_err(io::Error::from)?;
+    out.write_all(b"\n")?;
+    out.flush()
+}
+
+/// The SARIF log. Each struct declares its fields in the order of their keys, which the report
+/// sorts alphabetically.
+#[derive(Serialize)]
+struct SarifReport<'a> {
+    #[serde(rename = "$schema")]
+    schema: &'static str,
+    runs: [SarifRun<'a>; 1],
+    version: &'static str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SarifRun<'a> {
+    column_kind: &'static str,
+    invocations: [SarifInvocation; 1],
+    results: SarifResults<'a>,
+    tool: SarifTool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SarifInvocation {
+    execution_successful: bool,
+    tool_execution_notifications: Vec<Value>,
+}
+
+#[derive(Serialize)]
+struct SarifTool {
+    driver: SarifDriver,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SarifDriver {
+    information_uri: &'static str,
+    name: &'static str,
+    rules: Vec<Value>,
+    version: &'static str,
+}
+
+/// The results, built one at a time as they are written.
+struct SarifResults<'a> {
+    items: Vec<Reported<'a>>,
+    catalog: &'a [&'a Rule],
+    files: &'a [FileReport],
+    texts: &'a Texts<'a>,
+}
+
+impl Serialize for SarifResults<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(
+            self.items
+                .iter()
+                .map(|item| sarif_result(item, self.catalog, self.files, self.texts)),
+        )
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SarifResult {
+    level: &'static str,
+    locations: Vec<SarifLocation>,
+    message: SarifMessage,
+    rule_id: &'static str,
+    rule_index: usize,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SarifLocation {
+    physical_location: SarifPhysical,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SarifPhysical {
+    artifact_location: SarifArtifact,
+    region: SarifRegion,
+}
+
+#[derive(Serialize)]
+struct SarifArtifact {
+    uri: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SarifRegion {
+    end_column: usize,
+    end_line: usize,
+    start_column: usize,
+    start_line: usize,
+}
+
+#[derive(Serialize)]
+struct SarifMessage {
+    text: String,
+}
+
+/// One result, placed as `placed` says: a finding of a file at its own span, a finding of another
+/// repository's action at the scanned `uses:` line, and a repository-wide finding at line 1 of its
+/// anchor workflow.
+fn sarif_result(
+    item: &Reported,
+    catalog: &[&Rule],
+    files: &[FileReport],
+    texts: &Texts,
+) -> SarifResult {
+    let finding = item.finding;
+    let index = catalog
+        .iter()
+        .position(|rule| rule.id == finding.rule.id)
+        .unwrap_or_default();
+    let (message, location) = match (item.lines, item.anchor) {
+        (Some(_), _) => {
+            let (at, prefix) = placed(files, texts, item);
+            let message = format!(
+                "{prefix}{}: {}{}",
+                finding.location,
+                finding.message,
+                via_suffix(item)
+            );
+            let region = SarifRegion {
+                end_column: utf16_column(at.lines, at.end_line, at.end_column),
+                end_line: at.end_line,
+                start_column: utf16_column(at.lines, at.line, at.column),
+                start_line: at.line,
+            };
+            (message, Some((artifact_uri(at.path), region)))
+        }
+        // GitHub needs a file location for a result ("At least one location is required for code
+        // scanning to display a result", per the page above), so a repository-wide finding names
+        // its directory in the message and points at line 1 of its anchor.
+        (None, anchor) => {
+            let message = format!(
+                "{}: {}: {}",
+                relative(item.path),
+                finding.location,
+                finding.message
+            );
+            let location = anchor.map(|(workflow, source)| {
+                let line = source.lines().next().unwrap_or_default();
+                let region = SarifRegion {
+                    end_column: line.encode_utf16().count() + 1,
+                    end_line: 1,
+                    start_column: 1,
+                    start_line: 1,
+                };
+                (artifact_uri(workflow), region)
+            });
+            (message, location)
+        }
+    };
+    SarifResult {
+        level: finding.severity.as_str(),
+        locations: location
+            .into_iter()
+            .map(|(uri, region)| SarifLocation {
+                physical_location: SarifPhysical {
+                    artifact_location: SarifArtifact { uri },
+                    region,
+                },
+            })
+            .collect(),
+        message: SarifMessage { text: message },
+        rule_id: finding.rule.id,
+        rule_index: index,
+    }
 }
 
 /// `::error`/`::warning`/`::notice` workflow commands, escaped like actions/toolkit does:

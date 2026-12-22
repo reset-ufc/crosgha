@@ -1114,12 +1114,9 @@ fn finish(args: &Args, scan: &Scan) -> ExitCode {
         errors,
         followed: _,
     } = scan;
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "writes the SARIF report, not a workflow"
-    )]
     if let Some(target) = &args.sarif_file
-        && let Err(error) = std::fs::write(target, report::sarif(files, repository, errors))
+        && let Err(error) = std::fs::File::create(target)
+            .and_then(|mut file| report::write_sarif(&mut file, files, repository, errors))
     {
         return fail(format_args!("{}: {error}", target.display()));
     }
