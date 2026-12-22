@@ -368,13 +368,15 @@ pub fn action_file(tree: &dyn Tree, directory: &str) -> Result<Option<String>, S
 ///
 /// `seen` holds the `Tree::identity` of every file already scanned, so each action is scanned
 /// once, a cycle or a link to a known action included. `inspect` scans each batch of new metadata
-/// files and returns the local actions each one calls.
+/// files and returns the local actions each one calls. Returns the `identity` of each action that
+/// a call resolves to, including one scanned earlier; the root action only when a call is `./`.
 pub fn actions(
     tree: &dyn Tree,
     called: Vec<String>,
     seen: &mut HashSet<PathBuf>,
     mut inspect: impl FnMut(&[String]) -> Vec<Vec<String>>,
-) -> Result<(), String> {
+) -> Result<HashSet<PathBuf>, String> {
+    let mut calls: HashSet<String> = called.iter().cloned().collect();
     let mut pending = vec![String::new()];
     pending.extend(called);
     let mut warned = HashSet::new();
@@ -402,7 +404,17 @@ pub fn actions(
                 }
             }
         }
-        pending.extend(inspect(&batch).into_iter().flatten());
+        let nested = inspect(&batch);
+        calls.extend(nested.iter().flatten().cloned());
+        pending.extend(nested.into_iter().flatten());
     }
-    Ok(())
+    let mut identities = HashSet::new();
+    for directory in calls {
+        if let Some(path) = action_file(tree, &directory)?
+            && let Some(identity) = tree.identity(&path)
+        {
+            identities.insert(identity);
+        }
+    }
+    Ok(identities)
 }

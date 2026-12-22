@@ -387,9 +387,16 @@ fn scan_remote(
         .filter_map(|path| tree.identity(path))
         .collect();
     let called = inspect_remote(&tree, &workflows, &settings, &mut found).concat();
-    tree::actions(&tree, called, &mut seen, |paths| {
+    let called_actions = tree::actions(&tree, called, &mut seen, |paths| {
         inspect_remote(&tree, paths, &settings, &mut found)
     })?;
+    for file in files
+        .iter_mut()
+        .filter(|file| called_actions.contains(&file.path))
+    {
+        let findings = called_findings(file, &settings)?;
+        rules::add_called(&mut file.inspection.findings, findings);
+    }
     let followed = follower.map_or_else(Followed::default, |github| {
         let roots: Vec<&FileReport> = files.iter().collect();
         follow::follow(github, &roots, &settings)
@@ -564,7 +571,7 @@ fn scan(args: &Args, paths: &[PathBuf], follower: Option<&GitHub>) -> Result<Sca
         found.add(path, Some(&base), owner, inspected);
     }
     let roots = owned(repository_roots(paths));
-    repository_actions(
+    let called = repository_actions(
         &roots,
         &mut found,
         &mut configs,
@@ -572,6 +579,27 @@ fn scan(args: &Args, paths: &[PathBuf], follower: Option<&GitHub>) -> Result<Sca
         args.modes.fix,
     )?;
     let owners = std::mem::take(&mut found.owners);
+    let positions: Vec<(usize, usize)> = files
+        .iter()
+        .zip(&owners)
+        .enumerate()
+        .filter(|(_, (file, _))| called.contains(&canonical(&file.path)))
+        .map(|(position, (_, owner))| (position, *owner))
+        .collect();
+    let added = per_config(
+        &positions,
+        &mut configs,
+        &mut settings,
+        |group, settings| {
+            group
+                .iter()
+                .map(|&position| called_findings(&files[position], settings))
+                .collect()
+        },
+    );
+    for ((position, _), findings) in positions.into_iter().zip(added) {
+        rules::add_called(&mut files[position].inspection.findings, findings?);
+    }
     let followed = follower.map_or_else(Followed::default, |github| {
         follow_calls(github, &files, &owners, &mut configs, &mut settings)
     });
@@ -747,7 +775,7 @@ fn repository_actions(
     configs: &mut [Config],
     settings: &mut policy::Settings,
     apply_fixes: bool,
-) -> Result<(), String> {
+) -> Result<HashSet<PathBuf>, String> {
     let scanned_paths =
         found
             .files
@@ -758,9 +786,8 @@ fn repository_actions(
                 _ => None,
             }));
     // `LocalTree::identity`: the file every link to it resolves to.
-    let mut seen: HashSet<PathBuf> = scanned_paths
-        .map(|path| fs::canonicalize(path).unwrap_or_else(|_| filesystem::identity(path)))
-        .collect();
+    let mut seen: HashSet<PathBuf> = scanned_paths.map(|path| canonical(path)).collect();
+    let mut called_actions = HashSet::new();
     let unread = Scanned::new();
     for (root, owner) in roots {
         let resolved = fs::canonicalize(root).unwrap_or_else(|_| root.clone());
@@ -771,7 +798,7 @@ fn repository_actions(
             .flat_map(|file| file.inspection.local_actions.iter().cloned())
             .collect();
         let tree = LocalTree::new(root.clone(), &unread);
-        tree::actions(&tree, called, &mut seen, |batch| {
+        called_actions.extend(tree::actions(&tree, called, &mut seen, |batch| {
             let paths: Vec<(PathBuf, usize)> =
                 batch.iter().map(|path| (tree.path(path), *owner)).collect();
             let inspections = per_config(&paths, configs, settings, |paths, settings| {
@@ -787,9 +814,32 @@ fn repository_actions(
                 found.add(path, Some(root), *owner, inspected);
             }
             called
-        })?;
+        })?);
     }
-    Ok(())
+    Ok(called_actions)
+}
+
+/// The identity `repository_actions` compares a scanned file by: its canonical path, or the
+/// canonical parent joined with its name when the file itself cannot be resolved.
+fn canonical(path: &Path) -> PathBuf {
+    fs::canonicalize(path).unwrap_or_else(|_| filesystem::identity(path))
+}
+
+/// The findings that need the whole scan's call graph, for a file that a scanned file calls.
+fn called_findings(
+    file: &FileReport,
+    settings: &policy::Settings,
+) -> Result<Vec<rules::Finding>, String> {
+    let workflow = file
+        .inspection
+        .kind
+        .parse(file.inspection.source.text.clone())?;
+    let name = file
+        .path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    rules::called_action(&workflow, settings, &name)
 }
 
 /// The `.github` directory of each input that has one, each once.

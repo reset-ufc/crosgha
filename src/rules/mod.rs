@@ -618,9 +618,47 @@ pub fn detect_all(
         findings.retain(|finding| !ignored(workflow, finding));
     }
     finish(&mut findings, settings, file);
+    sort(&mut findings);
+    Ok(findings)
+}
+
+/// Keeps a file's findings in the order `detect_all` gives them: by line, rule, and location.
+fn sort(findings: &mut [Finding]) {
     findings.sort_by(|left, right| {
         (left.line, left.rule.id, &left.location).cmp(&(right.line, right.rule.id, &right.location))
     });
+}
+
+/// Adds `called`, the findings of an action that a scanned file calls, to the findings of its file.
+/// Only the whole scan knows the calls, so these come after `detect_all`, and they keep its order.
+pub fn add_called(findings: &mut Vec<Finding>, called: Vec<Finding>) {
+    findings.extend(called);
+    sort(findings);
+}
+
+/// The findings of an action that some scanned file calls with `uses: ./path`, which only the whole
+/// scan knows, so they are added after it. They pass the same filters as `detect_all`.
+pub fn called_action(
+    action: &Workflow,
+    settings: &Settings,
+    file: &str,
+) -> Result<Vec<Finding>, String> {
+    let mut findings = Vec::new();
+    if enabled(&correctness::SCHEMA, settings) {
+        for (route, location, message) in action_metadata::called_problems(action) {
+            findings.push(common::finding(
+                action,
+                &correctness::SCHEMA,
+                route,
+                location,
+                message,
+            )?);
+        }
+    }
+    if settings.ignores {
+        findings.retain(|finding| !ignored(action, finding));
+    }
+    finish(&mut findings, settings, file);
     Ok(findings)
 }
 
