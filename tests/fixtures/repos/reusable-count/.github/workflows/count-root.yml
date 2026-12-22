@@ -1,0 +1,105 @@
+name: count-root
+on:
+  push:
+    branches: [main]
+jobs:
+  call-01:
+    uses: ./.github/workflows/c01.yml
+  call-02:
+    uses: ./.github/workflows/c02.yml
+  call-03:
+    uses: ./.github/workflows/c03.yml
+  call-04:
+    uses: ./.github/workflows/c04.yml
+  call-05:
+    uses: ./.github/workflows/c05.yml
+  call-06:
+    uses: ./.github/workflows/c06.yml
+  call-07:
+    uses: ./.github/workflows/c07.yml
+  call-08:
+    uses: ./.github/workflows/c08.yml
+  call-09:
+    uses: ./.github/workflows/c09.yml
+  call-10:
+    uses: ./.github/workflows/c10.yml
+  call-11:
+    uses: ./.github/workflows/c11.yml
+  call-12:
+    uses: ./.github/workflows/c12.yml
+  call-13:
+    uses: ./.github/workflows/c13.yml
+  call-14:
+    uses: ./.github/workflows/c14.yml
+  call-15:
+    uses: ./.github/workflows/c15.yml
+  call-16:
+    uses: ./.github/workflows/c16.yml
+  call-17:
+    uses: ./.github/workflows/c17.yml
+  call-18:
+    uses: ./.github/workflows/c18.yml
+  call-19:
+    uses: ./.github/workflows/c19.yml
+  call-20:
+    uses: ./.github/workflows/c20.yml
+  call-21:
+    uses: ./.github/workflows/c21.yml
+  call-22:
+    uses: ./.github/workflows/c22.yml
+  call-23:
+    uses: ./.github/workflows/c23.yml
+  call-24:
+    uses: ./.github/workflows/c24.yml
+  call-25:
+    uses: ./.github/workflows/c25.yml
+  call-26:
+    uses: ./.github/workflows/c26.yml
+  call-27:
+    uses: ./.github/workflows/c27.yml
+  call-28:
+    uses: ./.github/workflows/c28.yml
+  call-29:
+    uses: ./.github/workflows/c29.yml
+  call-30:
+    uses: ./.github/workflows/c30.yml
+  call-31:
+    uses: ./.github/workflows/c31.yml
+  call-32:
+    uses: ./.github/workflows/c32.yml
+  call-33:
+    uses: ./.github/workflows/c33.yml
+  call-34:
+    uses: ./.github/workflows/c34.yml
+  call-35:
+    uses: ./.github/workflows/c35.yml
+  call-36:
+    uses: ./.github/workflows/c36.yml
+  call-37:
+    uses: ./.github/workflows/c37.yml
+  call-38:
+    uses: ./.github/workflows/c38.yml
+  call-39:
+    uses: ./.github/workflows/c39.yml
+  call-40:
+    uses: ./.github/workflows/c40.yml
+  call-41:
+    uses: ./.github/workflows/c41.yml
+  call-42:
+    uses: ./.github/workflows/c42.yml
+  call-43:
+    uses: ./.github/workflows/c43.yml
+  call-44:
+    uses: ./.github/workflows/c44.yml
+  call-45:
+    uses: ./.github/workflows/c45.yml
+  call-46:
+    uses: ./.github/workflows/c46.yml
+  call-47:
+    uses: ./.github/workflows/c47.yml
+  call-48:
+    uses: ./.github/workflows/c48.yml
+  call-49:
+    uses: ./.github/workflows/c49.yml
+  call-50:
+    uses: ./.github/workflows/c50.yml

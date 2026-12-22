@@ -1,0 +1,6 @@
+name: loop-a
+on:
+  workflow_call:
+jobs:
+  next:
+    uses: ./.github/workflows/loop-b.yml

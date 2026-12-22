@@ -1,0 +1,7 @@
+name: nest-root
+on:
+  push:
+    branches: [main]
+jobs:
+  hub:
+    uses: ./.github/workflows/nest-hub.yml

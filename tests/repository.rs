@@ -223,6 +223,81 @@ fn a_called_file_that_does_not_parse_adds_no_call_findings() {
     assert!(diagnostics(&stdout, "schema-validity").is_empty());
 }
 
+/// The `file:line` of each `schema-validity` finding in the fixture repository `repo`, sorted.
+fn schema_lines(repo: &str) -> Vec<String> {
+    let output = bin()
+        .args(["--offline", "--fail-on", "none"])
+        .arg(fixture(&format!("repos/{repo}/.github/workflows")))
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let mut found: Vec<String> = diagnostics(&stdout, "schema-validity")
+        .into_iter()
+        .map(|(_, at)| {
+            let location = at.split(&format!("repos/{repo}/")).nth(1).unwrap();
+            location.rsplit_once(':').unwrap().0.to_owned()
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+#[test]
+fn reusable_nesting_stops_at_ten_levels_and_loops_are_reported() {
+    // A chain of ten workflows (ten-01 to ten-10) passes. In the chain of eleven, long-10 is the
+    // tenth workflow, so its call to long-11 starts level eleven.
+    assert_eq!(
+        schema_lines("reusable-depth"),
+        [".github/workflows/long-10.yml:6"]
+    );
+    // loop-b calls loop-a, which calls loop-b: the closing call is in loop-b. The diamond passes.
+    assert_eq!(
+        schema_lines("reusable-loop"),
+        [".github/workflows/loop-b.yml:6"]
+    );
+}
+
+#[test]
+fn reusable_unique_calls_stop_at_fifty_with_nested_calls_counted() {
+    // count-root calls exactly 50 workflows, nest-root reaches exactly 50 through nest-hub, and
+    // over-root reaches 51 directly; nest-over reaches 51 through over-hub, flagged in over-hub.
+    assert_eq!(
+        schema_lines("reusable-count"),
+        [
+            ".github/workflows/over-hub.yml:104",
+            ".github/workflows/over-root.yml:107",
+        ]
+    );
+}
+
+#[test]
+fn reusable_permissions_are_compared_only_when_written() {
+    // The inherited read, the unlisted scope, and `{}` against `read-all` are reported. Equal
+    // grants and `write-all` (in perms-all) pass.
+    assert_eq!(
+        schema_lines("reusable-permissions"),
+        [
+            ".github/workflows/perms-caller.yml:9",
+            ".github/workflows/perms-caller.yml:15",
+            ".github/workflows/perms-caller.yml:18",
+        ]
+    );
+}
+
+#[test]
+fn reusable_cache_mode_is_compared_only_when_the_caller_sets_one() {
+    // Inherited `read` against `write`, `none`, and `write-only` against `read` are reported.
+    // The equal job, the covering write caller, and the caller without cache-mode pass.
+    assert_eq!(
+        schema_lines("reusable-cache"),
+        [
+            ".github/workflows/cache-caller.yml:8",
+            ".github/workflows/cache-caller.yml:14",
+            ".github/workflows/cache-caller.yml:17",
+        ]
+    );
+}
+
 #[test]
 fn github_com_only_rules_are_skipped_for_another_host() {
     let scan = |host: &str, path: PathBuf| -> Vec<String> {

@@ -1,0 +1,6 @@
+name: ten-08
+on:
+  workflow_call:
+jobs:
+  next:
+    uses: ./.github/workflows/ten-09.yml

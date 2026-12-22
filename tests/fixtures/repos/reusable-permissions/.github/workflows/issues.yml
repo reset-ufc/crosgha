@@ -1,0 +1,11 @@
+name: issues
+on:
+  workflow_call:
+permissions:
+  issues: read
+jobs:
+  work:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: echo work

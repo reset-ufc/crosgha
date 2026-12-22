@@ -1,0 +1,7 @@
+name: nest-over
+on:
+  push:
+    branches: [main]
+jobs:
+  hub:
+    uses: ./.github/workflows/over-hub.yml

@@ -1,0 +1,9 @@
+name: c18
+on:
+  workflow_call:
+jobs:
+  work:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: echo work

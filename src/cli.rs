@@ -883,9 +883,11 @@ fn workflow_root(path: &Path) -> Option<PathBuf> {
 }
 
 /// Adds the findings of the job-level calls each workflow makes to a reusable workflow of its
-/// repository (`rules::reusable_calls`). `file_key` is the identity of a scanned file, and `call_key`
-/// the identity of a path of the caller's repository; a call names the scanned file with the same
-/// identity. Only the callers that make such a call are parsed, with the files they name, each once.
+/// repository (`rules::reusable_calls`, `rules::reusable_chains`). `file_key` is the identity of a
+/// scanned file, and `call_key` the identity of a path of the caller's repository; a local call
+/// names the scanned file with the same identity. The graph is built from what each file recorded
+/// while it was parsed, so only the callers that make a local call or get a flag are parsed again,
+/// with the files they name, each once.
 fn add_reusable(
     files: &mut [FileReport],
     owners: &[usize],
@@ -900,29 +902,41 @@ fn add_reusable(
         .filter(|(_, file)| file.inspection.kind == Kind::Workflow)
         .map(|(position, file)| (file_key(file), position))
         .collect();
-    let callers: HashMap<usize, Vec<(String, Option<usize>)>> = files
+    let edges: Vec<Vec<rules::Edge>> = files
         .iter()
-        .enumerate()
-        .filter(|(_, file)| {
-            file.inspection.kind == Kind::Workflow && !file.inspection.reusable_calls.is_empty()
-        })
-        .map(|(position, file)| {
-            let calls = file
-                .inspection
-                .reusable_calls
+        .map(|file| {
+            if file.inspection.kind != Kind::Workflow {
+                return Vec::new();
+            }
+            file.inspection
+                .reusable_uses
                 .iter()
-                .map(|path| {
-                    let callee = call_key(file, path).and_then(|key| keys.get(&key).copied());
-                    (path.clone(), callee)
+                .map(|uses| {
+                    let callee = uses
+                        .strip_prefix("./")
+                        .and_then(|path| call_key(file, path))
+                        .and_then(|key| keys.get(&key).copied());
+                    rules::Edge {
+                        uses: uses.clone(),
+                        callee,
+                    }
                 })
-                .collect();
-            (position, calls)
+                .collect()
+        })
+        .collect();
+    let chains = rules::reusable_chains(&edges);
+    let callers: Vec<usize> = (0..files.len())
+        .filter(|&position| {
+            !chains[position].is_empty()
+                || edges[position]
+                    .iter()
+                    .any(|edge| edge.uses.starts_with("./"))
         })
         .collect();
     let mut needed: Vec<usize> = callers
         .iter()
-        .flat_map(|(position, calls)| {
-            std::iter::once(*position).chain(calls.iter().filter_map(|(_, callee)| *callee))
+        .flat_map(|&position| {
+            std::iter::once(position).chain(edges[position].iter().filter_map(|edge| edge.callee))
         })
         .collect();
     needed.sort_unstable();
@@ -942,11 +956,9 @@ fn add_reusable(
             .filter_map(|(position, workflow)| Some((*position, workflow?)))
             .collect()
     };
-    let mut positions: Vec<usize> = callers.keys().copied().collect();
-    positions.sort_unstable();
-    let positions: Vec<(usize, usize)> = positions
-        .into_iter()
-        .map(|position| (position, owners[position]))
+    let positions: Vec<(usize, usize)> = callers
+        .iter()
+        .map(|&position| (position, owners[position]))
         .collect();
     let found = per_config(&positions, configs, settings, |group, settings| {
         group
@@ -955,12 +967,19 @@ fn add_reusable(
                 let Some(caller) = parsed.get(&position) else {
                     return Ok(Vec::new());
                 };
-                let calls = &callers[&position];
                 let callee = |path: &str| {
-                    let (_, callee) = calls.iter().find(|(call, _)| call.as_str() == path)?;
-                    parsed.get(callee.as_ref()?)
+                    let edge = edges[position]
+                        .iter()
+                        .find(|edge| edge.uses.strip_prefix("./") == Some(path))?;
+                    parsed.get(&edge.callee?)
                 };
-                rules::reusable_calls(caller, callee, settings, &file_name(&files[position].path))
+                rules::reusable_calls(
+                    caller,
+                    callee,
+                    settings,
+                    &file_name(&files[position].path),
+                    &chains[position],
+                )
             })
             .collect()
     });

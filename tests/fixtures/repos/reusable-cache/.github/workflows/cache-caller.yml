@@ -1,0 +1,17 @@
+name: cache-caller
+on:
+  push:
+    branches: [main]
+cache-mode: read
+jobs:
+  inherits:
+    uses: ./.github/workflows/cache-write.yml
+  own-equal:
+    cache-mode: read
+    uses: ./.github/workflows/cache-read.yml
+  none-cap:
+    cache-mode: none
+    uses: ./.github/workflows/cache-read.yml
+  write-only-cap:
+    cache-mode: write-only
+    uses: ./.github/workflows/cache-read.yml
