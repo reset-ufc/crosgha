@@ -411,7 +411,8 @@ fn mentions(text: &str) -> bool {
         .any(|needle| text.contains(needle))
 }
 
-/// Whether a `run` step of `step` starts `program` with one of `subcommands` as its first operand.
+/// Whether a `run` step of `step` starts `program` with one of `subcommands` as its first operand. A program
+/// that is an expression counts too, since the file does not show what it runs (a downloaded actionlint, for one).
 // ponytail: `zizmor --version` counts too. The upgrade is a list of scanning operands for each CLI.
 fn cli_runs(step: &Step, program: &str, subcommands: &[&str]) -> bool {
     let Some(script) = step.run() else {
@@ -419,13 +420,14 @@ fn cli_runs(step: &Step, program: &str, subcommands: &[&str]) -> bool {
     };
     shell::commands(script).iter().any(|command| {
         shell::program(&command.words).is_some_and(|invoked| {
-            invoked.name == program
-                && (subcommands.is_empty()
-                    || invoked
-                        .args
-                        .iter()
-                        .find(|arg| !arg.starts_with('-'))
-                        .is_some_and(|arg| subcommands.contains(arg)))
+            invoked.path.contains("${{")
+                || (invoked.name == program
+                    && (subcommands.is_empty()
+                        || invoked
+                            .args
+                            .iter()
+                            .find(|arg| !arg.starts_with('-'))
+                            .is_some_and(|arg| subcommands.contains(arg))))
         })
     })
 }

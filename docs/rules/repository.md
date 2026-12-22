@@ -34,8 +34,8 @@ name, or when a `run` step starts one of the CLIs below. A comment, an `echo`, o
 | CodeQL | `github/codeql-action/analyze` | none |
 | Dependency review | `actions/dependency-review-action` | none |
 | OpenSSF Scorecard | `ossf/scorecard-action` | none |
-| Secret scanner | `gitleaks/gitleaks-action`, `trufflesecurity/trufflehog`, `super-linter/super-linter` (unless its `VALIDATE_GITLEAKS` is `false`) | `gitleaks git` or `gitleaks dir`; `trufflehog git`, `github`, or `filesystem` |
-| Workflow scanner | `zizmorcore/zizmor-action`, `raven-actions/actionlint`, `reset-ufc/crosgha` (crosgha's own Action), `super-linter/super-linter` (unless both `VALIDATE_GITHUB_ACTIONS` and `VALIDATE_GITHUB_ACTIONS_ZIZMOR` are `false`) | `zizmor`, `actionlint`, or `crosgha`, with any arguments |
+| Secret scanner | `gitleaks/gitleaks-action`, `trufflesecurity/trufflehog`, `super-linter/super-linter` (unless its `VALIDATE_GITLEAKS` is `false`) | `gitleaks git` or `gitleaks dir`; `trufflehog git`, `github`, or `filesystem`; or a program written as an expression |
+| Workflow scanner | `zizmorcore/zizmor-action`, `raven-actions/actionlint`, `reset-ufc/crosgha` (crosgha's own Action), `super-linter/super-linter` (unless both `VALIDATE_GITHUB_ACTIONS` and `VALIDATE_GITHUB_ACTIONS_ZIZMOR` are `false`) | `zizmor`, `actionlint`, or `crosgha`, with any arguments; or a program written as an expression |
 
 The sources of the lists are the READMEs and CLI pages of each tool, read at these commits:
 [gitleaks-action](https://github.com/gitleaks/gitleaks-action/blob/bcfb9cce635345aac9996cedc19b2de8e01b894f/README.md#L40),
@@ -100,10 +100,38 @@ jobs:
         run: make test
 ```
 
-Run on the fixture repository with `--offline --persona auditor`:
+Run on the fixture repository with `--offline --persona auditor`; only the `missing-security-tooling` findings are shown:
 
 ```text
-EXAMPLE_OUTPUT_PLACEHOLDER
+note[missing-security-tooling]: repository has no automated dependency updates (Dependabot or Renovate)
+ --> tests/fixtures/repos/missing-security-tooling/.github:1:1
+  = at: repository
+  = help: Repositories should run dependency updates, CodeQL, dependency review, OpenSSF Scorecard, a secret scanner, and a workflow scanner.
+
+note[missing-security-tooling]: repository has no CodeQL workflow
+ --> tests/fixtures/repos/missing-security-tooling/.github:1:1
+  = at: repository
+  = help: Repositories should run dependency updates, CodeQL, dependency review, OpenSSF Scorecard, a secret scanner, and a workflow scanner.
+
+note[missing-security-tooling]: repository has no dependency review workflow
+ --> tests/fixtures/repos/missing-security-tooling/.github:1:1
+  = at: repository
+  = help: Repositories should run dependency updates, CodeQL, dependency review, OpenSSF Scorecard, a secret scanner, and a workflow scanner.
+
+note[missing-security-tooling]: repository has no OpenSSF Scorecard workflow
+ --> tests/fixtures/repos/missing-security-tooling/.github:1:1
+  = at: repository
+  = help: Repositories should run dependency updates, CodeQL, dependency review, OpenSSF Scorecard, a secret scanner, and a workflow scanner.
+
+note[missing-security-tooling]: repository has no secret scanner workflow
+ --> tests/fixtures/repos/missing-security-tooling/.github:1:1
+  = at: repository
+  = help: Repositories should run dependency updates, CodeQL, dependency review, OpenSSF Scorecard, a secret scanner, and a workflow scanner.
+
+note[missing-security-tooling]: repository has no GitHub Actions scanner workflow
+ --> tests/fixtures/repos/missing-security-tooling/.github:1:1
+  = at: repository
+  = help: Repositories should run dependency updates, CodeQL, dependency review, OpenSSF Scorecard, a secret scanner, and a workflow scanner.
 ```
 
 Every finding points at the repository as a whole, so the location is the `.github` directory, at line 1.

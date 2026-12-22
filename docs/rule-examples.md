@@ -8011,7 +8011,7 @@ updates:
 
 ## `missing-security-tooling`
 
-Repositories should run dependency updates, CodeQL, dependency review, and OpenSSF Scorecard.
+Repositories should run dependency updates, CodeQL, dependency review, OpenSSF Scorecard, a secret scanner, and a workflow scanner.
 
 **Non-compliant**
 
@@ -8061,8 +8061,15 @@ jobs:
       security-events: write
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      matrix:
+        language: [javascript-typescript]
+        include:
+          - language: actions
     steps:
       - uses: github/codeql-action/init@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          languages: ${{ matrix.language }}
       - uses: github/codeql-action/analyze@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   review:
     if: github.event_name == 'pull_request'
@@ -8072,6 +8079,14 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/dependency-review-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          allow-licenses: MIT, Apache-2.0
+      - uses: actions/dependency-review-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          config-file: ./.github/dependency-review.yml
+      - uses: actions/dependency-review-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          deny-licenses: GPL-3.0
   scorecard:
     permissions:
       security-events: write
@@ -8080,6 +8095,36 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: ossf/scorecard-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  secrets:
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: gitleaks/gitleaks-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - uses: trufflesecurity/trufflehog@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - run: gitleaks git --redact .
+      - run: trufflehog filesystem --results=verified .
+  scanners:
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: zizmorcore/zizmor-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - uses: raven-actions/actionlint@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - uses: reset-ufc/crosgha@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - run: zizmor --format plain .
+      - run: actionlint
+      - run: crosgha .github/workflows
+      - run: ${{ steps.download.outputs.actionlint }} -color
+  super-linter:
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: super-linter/super-linter@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 ```
 
 ## `unlocked-action`
@@ -8150,6 +8195,12 @@ workflows:
         - 'actions/dependency-review-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
         - 'github/codeql-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
         - 'ossf/scorecard-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+        - 'gitleaks/gitleaks-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+        - 'trufflesecurity/trufflehog@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+        - 'zizmorcore/zizmor-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+        - 'raven-actions/actionlint@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+        - 'reset-ufc/crosgha@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+        - 'super-linter/super-linter@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
 dependencies:
     'actions/dependency-review-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa':
         ref: 'v4.8.2'
@@ -8184,8 +8235,15 @@ jobs:
       security-events: write
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      matrix:
+        language: [javascript-typescript]
+        include:
+          - language: actions
     steps:
       - uses: github/codeql-action/init@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          languages: ${{ matrix.language }}
       - uses: github/codeql-action/analyze@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   review:
     if: github.event_name == 'pull_request'
@@ -8195,6 +8253,14 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/dependency-review-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          allow-licenses: MIT, Apache-2.0
+      - uses: actions/dependency-review-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          config-file: ./.github/dependency-review.yml
+      - uses: actions/dependency-review-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          deny-licenses: GPL-3.0
   scorecard:
     permissions:
       security-events: write
@@ -8203,6 +8269,36 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: ossf/scorecard-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  secrets:
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: gitleaks/gitleaks-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - uses: trufflesecurity/trufflehog@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - run: gitleaks git --redact .
+      - run: trufflehog filesystem --results=verified .
+  scanners:
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: zizmorcore/zizmor-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - uses: raven-actions/actionlint@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - uses: reset-ufc/crosgha@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - run: zizmor --format plain .
+      - run: actionlint
+      - run: crosgha .github/workflows
+      - run: ${{ steps.download.outputs.actionlint }} -color
+  super-linter:
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: super-linter/super-linter@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 ```
 
 ## `repo-org-settings`

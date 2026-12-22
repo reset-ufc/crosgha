@@ -500,8 +500,12 @@ pub fn all() -> impl Iterator<Item = (&'static Rule, &'static str)> {
     let mut seen: Vec<&str> = Vec::new();
     files
         .chain(ONLINE.iter().map(|(rule, ..)| (*rule, "online")))
-        .chain(REPOSITORY.iter().map(|(rule, _)| (*rule, "repository")))
-        .chain([(&repository::TOOLING, "repository")])
+        // TOOLING runs from `detect_repository`, not from the table, but it lists between COOLDOWN and UNLOCKED.
+        .chain([
+            (&repository::COOLDOWN, "repository"),
+            (&repository::TOOLING, "repository"),
+            (&repository::UNLOCKED, "repository"),
+        ])
         .chain([(&online::SETTINGS, "repository")])
         .chain([(&repository::WORKFLOW_RUN_CHAIN, "repository")])
         .filter(move |(rule, _)| {
