@@ -1,0 +1,56 @@
+name: Auto-merge
+on:
+  pull_request_target:
+    types: [opened, labeled]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  gh-auto:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pull-requests: write
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  gh-admin:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --admin --merge 42
+        env:
+          GH_TOKEN: ${{ github.token }}
+  enable-action:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: peter-evans/enable-pull-request-automerge@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v3
+        with:
+          pull-request-number: ${{ github.event.pull_request.number }}
+  label-action:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: pascalgn/automerge-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v0.16.4
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+  read-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr view "$PR_URL" --json state
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}

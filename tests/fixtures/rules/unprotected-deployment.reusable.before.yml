@@ -1,0 +1,17 @@
+name: Deploy
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  kubectl: # expect: unprotected-deployment
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: kubectl apply -f prod.yml
+  # A reusable workflow call has no steps, and the called workflow is checked in its own file.
+  called:
+    uses: ./.github/workflows/deploy.yml
+    secrets: inherit

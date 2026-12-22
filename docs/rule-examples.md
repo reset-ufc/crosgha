@@ -1721,6 +1721,180 @@ jobs:
       - run: make lint
 ```
 
+## `unchecked-auto-merge`
+
+Jobs that merge pull requests must check who opened them before they merge.
+
+**Non-compliant**
+
+`tests/fixtures/rules/unchecked-auto-merge.before.yml`
+
+```yaml
+name: Auto-merge
+on:
+  pull_request_target:
+    types: [opened, labeled]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  gh-auto: # expect: unchecked-auto-merge
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pull-requests: write
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  # `--admin` skips the required reviews, and a push can merge any open pull request.
+  gh-admin: # expect: unchecked-auto-merge
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --admin --merge 42
+        env:
+          GH_TOKEN: ${{ github.token }}
+  enable-action: # expect: unchecked-auto-merge
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: peter-evans/enable-pull-request-automerge@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v3
+        with:
+          pull-request-number: ${{ github.event.pull_request.number }}
+  label-action: # expect: unchecked-auto-merge
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: pascalgn/automerge-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v0.16.4
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+  # An `||` alternative that names nobody lets every pull request through.
+  or-alternative: # expect: unchecked-auto-merge
+    if: github.actor == 'dependabot[bot]' || contains(github.event.pull_request.title, 'deps')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  # `!=` excludes one person and checks no one else.
+  inequality: # expect: unchecked-auto-merge
+    if: github.actor != 'alice'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  # A condition on the pull request's title is not a condition on its author.
+  title-only: # expect: unchecked-auto-merge
+    if: contains(github.event.pull_request.title, '[auto]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+```
+
+**Compliant**
+
+`tests/fixtures/rules/unchecked-auto-merge.clean.yml`
+
+```yaml
+name: Auto-merge
+on:
+  pull_request_target:
+    types: [opened, labeled]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  dependabot-actor:
+    if: github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  # The author of the pull request, not the person who applied the label, is the one that matters.
+  dependabot-author:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  member-author:
+    if: github.event.pull_request.author_association == 'MEMBER'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  # Dependabot's metadata is set only for its own pull requests, so a condition on it holds only there.
+  dependabot-metadata:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pull-requests: write
+    steps:
+      - id: metadata
+        uses: dependabot/fetch-metadata@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v3
+      - if: steps.metadata.outputs.update-type == 'version-update:semver-patch'
+        run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  # A job that opens its own pull request merges its own, not an outsider's.
+  own-pull-request:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr create --fill --base main
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: gh pr merge --auto --squash
+        env:
+          GH_TOKEN: ${{ github.token }}
+  # A maintainer starts this job by hand, so the rule does not report it.
+  maintainer-dispatch:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --admin --merge "$PR_NUMBER"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr }}
+  # Reading and commenting do not merge.
+  read-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr view "$PR_URL" --json state
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+```
+
 ## `dangerous-trigger`
 
 pull_request_target and workflow_run run with base repository privileges.
@@ -3691,6 +3865,179 @@ jobs:
     timeout-minutes: 10
     steps:
       - run: echo deploy
+```
+
+## `unprotected-deployment`
+
+Jobs that deploy must name an environment, so its protection rules can hold the deployment.
+
+**Non-compliant**
+
+`tests/fixtures/rules/unprotected-deployment.before.yml`
+
+```yaml
+name: Deploy
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  kubectl-apply: # expect: unprotected-deployment
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v4.2.2
+        with:
+          persist-credentials: false
+      - run: kubectl apply -f prod.yml
+  # Global options before the subcommand take their values with them.
+  kubectl-namespace: # expect: unprotected-deployment
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: kubectl -n prod --context prod-cluster apply -f prod.yml
+  # A deploy among other commands of the script is still a deploy.
+  helm-upgrade: # expect: unprotected-deployment
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: |
+          helm lint ./chart
+          helm upgrade --install web ./chart --namespace prod
+  terraform-apply: # expect: unprotected-deployment
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: terraform -chdir=infra apply -auto-approve
+  sam-deploy: # expect: unprotected-deployment
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: sam deploy --no-confirm-changeset
+  pages: # expect: unprotected-deployment
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
+  gh-pages-branch: # expect: unprotected-deployment
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: peaceiris/actions-gh-pages@b9fa2717ebe8607b70f4407b3286c90b4983a6a1
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./public
+  # Terraform does not run on a local cluster, so the cluster the job creates does not excuse it.
+  local-cluster-terraform: # expect: unprotected-deployment
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: kind create cluster
+      - run: terraform apply -auto-approve
+  # `environment` set to nothing is not a named environment.
+  empty-environment: # expect: unprotected-deployment
+    environment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: kubectl apply -f prod.yml
+  # Pull requests are not the only trigger: a `push` alternative in the condition keeps the job.
+  push-or-pull: # expect: unprotected-deployment
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: helm upgrade web ./chart
+```
+
+**Compliant**
+
+`tests/fixtures/rules/unprotected-deployment.clean.yml`
+
+```yaml
+name: Deploy
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  named-environment:
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: kubectl apply -f prod.yml
+  expression-environment:
+    environment: ${{ inputs.environment }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: terraform apply -auto-approve
+  mapping-environment:
+    environment:
+      name: production
+      url: https://example.com
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
+  # Server-side dry runs change nothing, so the job deploys nothing.
+  dry-run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: kubectl apply --dry-run=server -f prod.yml
+      - run: helm upgrade --install web ./chart --dry-run
+  # A kind cluster that the job creates is local, so kubectl does not reach production.
+  local-cluster:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: kind create cluster
+      - run: kubectl apply -f deploy.yml
+  # The kind action creates the cluster that the job deploys to.
+  kind-action:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: helm/kind-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - run: kubectl apply -f deploy.yml
+  kind-action-container-tools:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: container-tools/kind-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - run: helm install web ./chart
+  # The job runs for pull requests only, so it deploys previews, not what users reach.
+  preview:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: cloudflare/wrangler-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+  # Reading and planning change nothing.
+  read-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: kubectl get pods -n prod
+      - run: terraform plan -out=tfplan
+      - run: helm lint ./chart
+  # A reusable workflow call has no steps, and it cannot set `environment`, so it is not reported.
+  called:
+    uses: ./.github/workflows/deploy.yml
+    secrets: inherit
 ```
 
 ## `runtime-monitoring`

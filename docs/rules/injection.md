@@ -485,6 +485,97 @@ does not count. `--fix` does not rewrite it, because only the author knows who m
 All fixtures for these rules: [examples](../rule-examples.md#unchecked-comment-actor) and
 [examples](../rule-examples.md#unchecked-label-actor).
 
+## `unchecked-auto-merge`
+
+A job that merges a pull request must check who opened it, or merge only the pull requests that the job opened itself.
+
+| Severity | Persona | Scope | Fix | Equivalent in |
+|---|---|---|---|---|
+| warning | pedantic | workflow | none | none |
+
+**What the rule reports.** A job that merges pull requests with no condition on the author. These commands merge, or
+enable merging: `gh pr merge --auto` and `gh pr merge --admin` in a `run` step
+([`--auto`](https://github.com/cli/cli/blob/3d5a9e355a837f2f5ee78d7484c118cc1342ad1a/pkg/cmd/pr/merge/merge.go#L182)
+merges "only after necessary requirements are met";
+[`--admin`](https://github.com/cli/cli/blob/3d5a9e355a837f2f5ee78d7484c118cc1342ad1a/pkg/cmd/pr/merge/merge.go#L174)
+merges "a pull request that does not meet requirements"), and the actions whose documentation says that they merge:
+[peter-evans/enable-pull-request-automerge](https://github.com/peter-evans/enable-pull-request-automerge/blob/dc1e82b3aec8baef67bbcaee0ede17f4009a8185/README.md#L5)
+enables auto-merge on a pull request, and
+[pascalgn/automerge-action](https://github.com/pascalgn/automerge-action/blob/7961b8b5eec56cc088c140b56d864285eabd3f67/README.md#L3)
+merges pull requests "when they are ready".
+
+**Which jobs are checked.** The rule reads the same actor checks as
+[`unchecked-comment-actor`](#unchecked-comment-actor-and-unchecked-label-actor), in the job's `if` or a step's `if`, and
+it accepts a job that the author check or an output check satisfies on every event that can start it:
+
+- a condition that compares `github.actor` or `github.triggering_actor` with a name, as in `github.actor ==
+  'dependabot[bot]'`;
+- a condition that compares `github.event.pull_request.user.login` or `github.event.pull_request.author_association`
+  with a value;
+- a condition on an output of a `dependabot/fetch-metadata` step, such as `steps.metadata.outputs.update-type`. That
+  action sets its outputs only for a pull request that Dependabot opened
+  ([README.md:96](https://github.com/dependabot/fetch-metadata/blob/c26ac18a957ab6ad103be488bafcca0f9c222a18/README.md#L96));
+- an `environment`, or a job that a `needs` gate checks, as in `unchecked-comment-actor`.
+
+**What the rule does not report.**
+
+- A job that opens its own pull request first, with `gh pr create` or
+  [peter-evans/create-pull-request](https://github.com/peter-evans/create-pull-request/blob/197560e40247a4a511e4a792e6dbcfbcabd37b03/README.md#L5).
+  Its pull request is not an outsider's.
+- A job that only `workflow_dispatch` or `schedule` starts. A maintainer starts the first by hand. The file cannot show
+  that a schedule merges only the repository's own pull requests, so the rule accepts it as the repository's own merge
+  run.
+- A check written in a script, such as `if [ "$ACTOR" = dependabot ]`. The rule reads conditions, not shell logic, so
+  such a job is reported, unless it looks up a collaborator's permission as `unchecked-comment-actor` does.
+
+**Why pedantic.** The command is certain, but whether it merges someone else's pull request depends on the branch's
+protection, which the workflow does not show. `--auto` waits until the requirements are met, while `--admin` merges without them.
+
+**Why it matters.** OWASP asks to limit auto-merge rules to the smallest set of contexts, and to make sure that nobody
+can bypass them ([CICD-SEC-1, line
+41](https://github.com/OWASP/www-project-top-10-ci-cd-security-risks/blob/74b2c790d5512998f232480dde61d4d42fa692ae/CICD-SEC-01-Insufficient-Flow-Control-Mechanisms.md?plain=1#L41)).
+A job that merges every pull request that it receives lets an outsider's change in once the branch's requirements pass,
+and `--admin` skips them.
+
+**Example.**
+
+```yaml
+name: Auto-merge
+on:
+  pull_request_target:
+    types: [opened]
+permissions: {}
+jobs:
+  merge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pull-requests: write
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+```
+
+```text
+warning[unchecked-auto-merge]: job merges pull requests with `gh pr merge --auto` and no check of who opened them
+  --> .github/workflows/auto-merge.yml:7:3
+   |
+ 7 |   merge:
+   |   ^^^^^ job `merge`
+   |
+   = help: Jobs that merge pull requests must check who opened them before they merge.
+```
+
+Compliant: the same job with `if: github.event.pull_request.user.login == 'dependabot[bot]'`.
+
+**How to fix.** Add a condition to the job that names the author of the pull requests that it merges. `--fix` does not
+rewrite it, because only the author of the workflow knows who may be merged. To ignore a finding, see [ignoring
+findings](../configuration.md#ignoring-findings).
+
+All fixtures for this rule: [examples](../rule-examples.md#unchecked-auto-merge).
+
 ## `dangerous-trigger`
 
 pull_request_target and workflow_run run with base repository privileges.

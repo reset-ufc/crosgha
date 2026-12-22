@@ -1,0 +1,25 @@
+name: Auto-merge
+on:
+  pull_request_target:
+    types: [opened, labeled]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  push-merge:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --admin --merge 42
+        env:
+          GH_TOKEN: ${{ github.token }}
+  maintainer-dispatch:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --admin --merge "$PR_NUMBER"
+        env:
+          GH_TOKEN: ${{ github.token }}

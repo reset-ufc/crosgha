@@ -2,6 +2,7 @@
 
 These rules read the repository around the workflows: which security tooling it runs, from the files next to the
 workflows, how its Actions settings are configured, from the GitHub API, and how its `workflow_run` workflows chain.
+`unprotected-deployment` reads a workflow file, but the protection it asks for is an environment setting.
 
 ## `missing-security-tooling`
 
@@ -144,6 +145,110 @@ permissions to `read` and leave the pull request approval setting off, which is 
 GitHub. To ignore a finding, see [ignoring findings](../configuration.md#ignoring-findings).
 
 All fixtures for this rule: [examples](../rule-examples.md#repo-org-settings).
+
+## `unprotected-deployment`
+
+A job that deploys must name an `environment`, so that the protection rules of the environment can hold the deployment.
+
+| Severity | Persona | Scope | Fix | Equivalent in |
+|---|---|---|---|---|
+| warning | auditor | workflow | none | none |
+
+**What the rule reports.** A job with no `environment` that has a step which deploys. An `environment` set to an
+expression counts as set. An empty `environment:` does not. A step deploys when it runs one of these deploy actions,
+whose documentation says that they deploy:
+[actions/deploy-pages](https://github.com/actions/deploy-pages/blob/368f82528645a54fb793d4d04e342629a3f51346/README.md#L5),
+[peaceiris/actions-gh-pages](https://github.com/peaceiris/actions-gh-pages/blob/b9fa2717ebe8607b70f4407b3286c90b4983a6a1/README.md#L24),
+[JamesIves/github-pages-deploy-action](https://github.com/JamesIves/github-pages-deploy-action/blob/14faa03ac996141518439836d2c8d7b6552d20f9/README.md#L12),
+[burnett01/rsync-deployments](https://github.com/Burnett01/rsync-deployments/blob/a45ed8d36c227d1148d4c794d57a22962e1783c2/README.md#L9),
+[Azure/webapps-deploy](https://github.com/Azure/webapps-deploy/blob/e866d9a3c2e30132f7908b9b54aec2c62fa32eeb/README.md#L1),
+[aws-actions/amazon-ecs-deploy-task-definition](https://github.com/aws-actions/amazon-ecs-deploy-task-definition/blob/9063232df05ea8445e5f7a43715a5e9b8a5cfa9f/README.md#L3),
+[google-github-actions/deploy-cloudrun](https://github.com/google-github-actions/deploy-cloudrun/blob/2028e2d7d30a78c6910e0632e48dd561b064884d/README.md#L3),
+and
+[cloudflare/wrangler-action](https://github.com/cloudflare/wrangler-action/blob/a17640ae5ec0d99c8c75e908aa69f5519037cd4e/README.md#L3).
+A `run` command deploys when it changes a running system: `kubectl apply`, `kubectl replace`, or `kubectl patch`
+([apply](https://github.com/kubernetes/website/blob/db16f4268e7f4f21187b5087f72396daef6517a6/content/en/docs/reference/kubectl/generated/kubectl_apply/_index.md#L7),
+[replace](https://github.com/kubernetes/website/blob/db16f4268e7f4f21187b5087f72396daef6517a6/content/en/docs/reference/kubectl/generated/kubectl_replace/_index.md#L7),
+[patch](https://github.com/kubernetes/website/blob/db16f4268e7f4f21187b5087f72396daef6517a6/content/en/docs/reference/kubectl/generated/kubectl_patch/_index.md#L7));
+`helm install` or `helm upgrade`
+([install.go:140](https://github.com/helm/helm/blob/271f54b908259b3d20a242bba8b42be140c40f96/pkg/cmd/install.go#L140),
+[upgrade.go:94](https://github.com/helm/helm/blob/271f54b908259b3d20a242bba8b42be140c40f96/pkg/cmd/upgrade.go#L94));
+`terraform apply`
+([apply.go:349](https://github.com/hashicorp/terraform/blob/ff79b3b490ca06ec4acc0003212f46a0e89c9008/internal/command/apply.go#L349));
+and `sam deploy`
+([README.md:19](https://github.com/aws/aws-sam-cli/blob/6972d3322e7403504d124922ee24a1caebd1528f/README.md#L19)).
+
+**What the rule cannot see.** Required reviewers belong to the environment's settings, which the workflow does not show.
+The rule reports the missing name only, so a named environment without reviewers passes. [GitHub's required
+reviewers](https://github.com/github/docs/blob/3307f9dad9f9392d39c84fdb612f0c4046bbcc41/content/actions/reference/workflows-and-actions/deployments-and-environments.md#L24-L28)
+hold a job only for an environment that the job names.
+
+**What the rule does not report.**
+
+- A job that only `pull_request` starts. Such a job deploys previews, not what users reach.
+- `kubectl` and `helm` commands with `--dry-run`, which print the change and make none ([kubectl
+  apply](https://github.com/kubernetes/website/blob/db16f4268e7f4f21187b5087f72396daef6517a6/content/en/docs/reference/kubectl/generated/kubectl_apply/_index.md#L91),
+  [upgrade.go:80](https://github.com/helm/helm/blob/271f54b908259b3d20a242bba8b42be140c40f96/pkg/cmd/upgrade.go#L80)).
+- `kubectl` and `helm` commands in a job that creates its own cluster with `kind create cluster`
+  ([kind](https://github.com/kubernetes-sigs/kind/blob/c1ced7f87986a25cbc2cf2170041bbb7c9ce84cc/README.md#L93)),
+  `minikube start`
+  ([minikube](https://github.com/kubernetes/minikube/blob/5df6a9cdc46d418490f663f14ed3a5dc0e41fa9b/site/content/en/docs/commands/start.md#L8)),
+  `k3d cluster create`
+  ([k3d](https://github.com/k3d-io/k3d/blob/b4a21b12561a79cf7bb2549611ee2b2fea235786/docs/usage/commands/k3d_cluster_create.md#L1)),
+  [helm/kind-action](https://github.com/helm/kind-action/blob/869f47e743e2c356d4cc1bcf1112159a47537257/README.md#L5), or
+  [container-tools/kind-action](https://github.com/container-tools/kind-action/blob/d69143e5f6afa8a8b34d8cdf37044b11d07b7728/README.md#L5),
+  which start a cluster on the runner.
+  Other deploy commands in that job still count: `terraform apply` is reported there.
+- A job that calls a reusable workflow. It has no steps, so the called workflow is checked in its own file.
+
+A staging deploy from a `push` job is reported too: the rule cannot tell staging from production, so give staging an
+`environment` as well.
+
+**What the rule does not know.** Deploy commands that the list above does not name, such as `gcloud`, `az`, `fly`, and
+`firebase`, are not reported. The list holds only tools whose documentation this rule was checked against.
+
+**Why it matters.** OWASP asks for approval before production deployments ([line
+182](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L182))
+and for limits on who can trigger them ([CICD-SEC-1, line
+42](https://github.com/OWASP/www-project-top-10-ci-cd-security-risks/blob/74b2c790d5512998f232480dde61d4d42fa692ae/CICD-SEC-01-Insufficient-Flow-Control-Mechanisms.md?plain=1#L42)).
+A deploy job without an environment has no approval step that the workflow can point to.
+
+**Example.**
+
+```yaml
+name: Deploy
+on:
+  push:
+    branches: [main]
+permissions: {}
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - run: kubectl apply -f prod.yml
+```
+
+```text
+warning[unprotected-deployment]: job deploys with `kubectl apply` and has no `environment`, so no protection rule can hold the deployment
+  --> .github/workflows/deploy.yml:7:3
+   |
+ 7 |   deploy:
+   |   ^^^^^^ job `deploy`
+   |
+   = help: Jobs that deploy must name an environment, so its protection rules can hold the deployment.
+```
+
+Compliant: the same job with `environment: production`, and required reviewers set on the `production` environment in
+the repository's settings.
+
+**How to fix.** Add `environment: production` to the job, then set its required reviewers in the repository's settings.
+`--fix` does not add it, because only the repository's owners know which environment is production. To ignore a finding,
+see [ignoring findings](../configuration.md#ignoring-findings).
+
+All fixtures for this rule: [examples](../rule-examples.md#unprotected-deployment).
 
 ## `workflow-run-chain`
 

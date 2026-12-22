@@ -1,0 +1,28 @@
+name: Auto-merge
+on:
+  pull_request_target:
+    types: [opened, labeled]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  merge-others: # expect: unchecked-auto-merge
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  # The job opens the pull request that it merges, so the author is the job itself.
+  own-pull-request:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr create --fill --base main
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: gh pr merge --auto --squash
+        env:
+          GH_TOKEN: ${{ github.token }}
