@@ -9,6 +9,7 @@ mod common;
 
 use common::{TempDir, bin, copy_tree, fixture};
 use std::fs;
+use yaml_serde::Value;
 
 #[test]
 fn migrate_replaces_other_scanners_with_the_crosgha_action() {
@@ -82,6 +83,26 @@ fn migrate_replaces_other_scanners_with_the_crosgha_action() {
                     "{line} {reason}: {stderr}"
                 );
             }
+        }
+        if tool == "zizmor" {
+            // The migrated step keeps its inputs, so crosgha's Action must declare each one.
+            let mut keys = with_keys(&migrated, "reset-ufc/crosgha@");
+            let declared = action_inputs();
+            for key in &keys {
+                assert!(
+                    declared.contains(key),
+                    "`{key}` is not an input of crosgha's action.yml"
+                );
+            }
+            // The migration adds a second crosgha step that also sets `advanced-security`.
+            keys.sort();
+            keys.dedup();
+            let mut upstream = ZIZMOR_ACTION_INPUTS.to_vec();
+            upstream.sort();
+            assert_eq!(
+                keys, upstream,
+                "the fixture must name every zizmor-action input"
+            );
         }
     }
 }
@@ -342,4 +363,57 @@ fn migrate_refuses_only_the_symlinked_workflows_it_must_edit() {
     assert_eq!(unmigrated, original);
     assert_eq!(scanner_after, original);
     assert!(still_linked);
+}
+
+/// zizmor-action's inputs in declaration order, at the commit the issue cites:
+/// https://github.com/zizmorcore/zizmor-action/blob/3fad594c7b9a736b2a222eb753c7167a64c6b04b/action.yml
+const ZIZMOR_ACTION_INPUTS: [&str; 14] = [
+    "inputs",
+    "collect",
+    "strict-collection",
+    "online-audits",
+    "persona",
+    "min-severity",
+    "min-confidence",
+    "version",
+    "token",
+    "advanced-security",
+    "color",
+    "annotations",
+    "config",
+    "fail-on-no-inputs",
+];
+
+/// Keys of the `with:` map of every step whose `uses:` starts with `prefix`.
+fn with_keys(workflow: &str, prefix: &str) -> Vec<String> {
+    let document: Value = yaml_serde::from_str(workflow).unwrap();
+    document
+        .get("jobs")
+        .and_then(Value::as_mapping)
+        .into_iter()
+        .flat_map(|jobs| jobs.values())
+        .filter_map(|job| job.get("steps").and_then(Value::as_sequence))
+        .flatten()
+        .filter(|step| {
+            step.get("uses")
+                .and_then(Value::as_str)
+                .is_some_and(|uses| uses.starts_with(prefix))
+        })
+        .filter_map(|step| step.get("with").and_then(Value::as_mapping))
+        .flat_map(|with| with.keys())
+        .map(|key| key.as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// Inputs declared by crosgha's own `action.yml`.
+fn action_inputs() -> Vec<String> {
+    let action = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/action.yml")).unwrap();
+    let document: Value = yaml_serde::from_str(&action).unwrap();
+    document
+        .get("inputs")
+        .and_then(Value::as_mapping)
+        .unwrap()
+        .keys()
+        .map(|key| key.as_str().unwrap().to_owned())
+        .collect()
 }

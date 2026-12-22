@@ -16,6 +16,18 @@ jobs:
       - name: Run zizmor 🌈
         uses: zizmorcore/zizmor-action@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb # v0.6.4
         with:
+          inputs: .
+          collect: default
+          strict-collection: true
+          online-audits: true
           persona: pedantic # Code smells too.
           min-severity: medium
+          min-confidence: low
+          version: latest
+          token: ${{ github.token }}
+          advanced-security: true
+          color: true
+          annotations: false
+          config: zizmor.yml
+          fail-on-no-inputs: true
       - run: uvx zizmor --format plain .
