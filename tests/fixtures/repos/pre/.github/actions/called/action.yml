@@ -1,5 +1,5 @@
 name: Called
-description: Node action that a workflow calls with `uses: ./`.
+description: "Node action that a workflow calls with `uses: ./`."
 runs:
   using: node24
   pre: setup.js
