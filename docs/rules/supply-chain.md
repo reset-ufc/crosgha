@@ -302,46 +302,77 @@ Release assets uploaded by a workflow need a signature or an attestation in the 
 |---|---|---|---|---|
 | warning | auditor | workflow | none | none |
 
-**What it reports.** Each step that uploads release assets, when no step in the workflow file signs or attests anything.
-An upload is `softprops/action-gh-release` with a non-empty `files` input, `ncipollo/release-action` with a non-empty
-`artifacts` input, or a `run` step with `gh release create <tag> <file>...` or `gh release upload <tag> <file>...`. For
-`create`, one operand is not an upload, because it may be the tag. A file name with `${{ }}` does not count, and a
-release with no assets is not reported. The message names the publisher. The finding sits on the step's `uses:` or
-`run:` line, once per step.
+**What it reports.** Each step that uploads release assets, when the workflow file has no signing step, no signature
+file among the uploads, and no call that may sign. An upload is one of these:
 
-Signing is counted anywhere in the file, in any job, and these steps sign or attest: `actions/attest`,
-`actions/attest-build-provenance`, `actions/attest-sbom`, `sigstore/gh-action-sigstore-python`,
-`goreleaser/goreleaser-action`, and `pypa/gh-action-pypi-publish`; `cosign sign-blob`; `npm publish`; and `gpg` with
-`--sign`, `--clearsign`, `--detach-sign`, `-s`, or `-b`. A detached signature of a checksum file counts, because OpenSSF
-accepts "a signed manifest including each asset's cryptographic hashes". A job that calls a reusable workflow gets no
-finding for the whole file, since that workflow may sign in a file this scan does not read.
+- `softprops/action-gh-release` with a non-empty `files` input.
+- `ncipollo/release-action` with a non-empty `artifacts` input.
+- `actions/upload-release-asset` with its `asset_path` input.
+- `svenstaro/upload-release-action` with its `file` input.
+- A `run` step with `gh release create <tag> <file>...` or `gh release upload <tag> <file>...`. For `create`, one
+  operand is not an upload, because it may be the tag.
 
-The GoReleaser action, PyPI, and `npm publish` count as signers although the file may not sign: GoReleaser signs when
-its own configuration enables `signs`, PyPI attests by default with Trusted Publishing, and npm generates provenance
-with Trusted Publishing or the `provenance` option. The file does not show whether those settings apply, so the rule
-does not report them.
+A name that is nothing but a `${{ }}` expression does not count, because it proves no file. A name with text and an
+expression, such as `dist/app-${{ github.ref_name }}.tar.gz`, counts. The finding sits on the step's `uses:` or `run:`
+line, once per step.
+
+**What counts as signing.** Anywhere in the file, in any job:
+
+- A signature file among the names of an upload: `.asc`, `.minisig`, `.sig`, `.sign`, `.sigstore`, `.sigstore.json`, or
+  `.intoto.jsonl`. Scorecard's Signed-Releases probe counts the first six, and its documentation adds `.intoto.jsonl`.
+  This applies to every publisher, including a name with `${{ }}` before the extension.
+- An action: `actions/attest`, `actions/attest-build-provenance`, `actions/attest-sbom`,
+  `sigstore/gh-action-sigstore-python`, `goreleaser/goreleaser-action`, `pypa/gh-action-pypi-publish`, or
+  `crazy-max/ghaction-import-gpg`.
+- A command: `gpg` with `--sign`, `--clearsign`, `--detach-sign`, or `-s` or `-b`, including the abbreviations of
+  `--detach-sign` such as `--detach-sig`; `cosign sign-blob` or `cosign attest-blob`, with options before them allowed;
+  `minisign -S`; `codesign --sign` or `-s`; `signtool sign`; `apksigner sign`; `jarsigner` without `-verify`;
+  `goreleaser release`; and `npm publish`.
+
+A detached signature of a checksum file counts, because OpenSSF accepts "a signed manifest including each asset's
+cryptographic hashes". `cosign sign` signs images, not files, so it does not count.
+
+**Whole-file skips.** A job that calls a reusable workflow, and a step that calls a local action (`uses: ./...`), may
+sign inside a file this scan does not read. The rule does not read either one, so it gives no finding for the whole
+workflow.
+
+**Signers the file cannot confirm.** The GoReleaser action and `goreleaser release` sign when the GoReleaser
+configuration enables `signs`. PyPI attests by default with Trusted Publishing. `npm publish` generates provenance with
+Trusted Publishing or the `provenance` option. The import-gpg action imports a key that a later step may use. The file
+does not show whether these settings or steps apply, so the rule does not report the workflow.
 
 **Not reported, and why.** An SBOM alone does not prove a smell. OpenSSF OSPS-QA-02.02 asks for an SBOM for "all
 compiled released software assets", and the file does not show whether the assets are compiled. An `actions/attest-sbom`
 step counts as an attestation, so it satisfies this rule. Publishers the rule does not recognize, such as cargo-dist's
-`dist host`, or other upload actions, are not reported either.
+`dist host` and other upload actions, are not reported.
 
-**Known false positive.** Platform code signing is not a step the rule recognizes. An Android APK signed by a Gradle
-keystore, or a macOS app signed with `codesign`, is reported when the workflow has no other signing step.
+**Known false positive.** The rule cannot see signing done inside a build tool or a script that does not appear in the
+list above. An Android APK signed by a Gradle keystore is one example, and a macOS app signed inside a build script is
+another. A release with only that signing is reported. To ignore a finding, see [ignoring
+findings](../configuration.md#ignoring-findings).
 
 **What the sources say.** OpenSSF OSPS-BR-06.01: "When an official release is created, that release MUST be signed or
 accounted for in a signed manifest including each asset's cryptographic hashes"
 ([`OSPS-BR.yaml`](https://github.com/ossf/security-baseline/blob/67734b36f91086e3ef187e4e08ee926b5d1c3ac8/baseline/OSPS-BR.yaml#L195)).
 OWASP CICD-SEC-9 recommends artifact signing and verification, with Sigstore and SLSA as examples
 ([CICD-SEC-09](https://github.com/OWASP/www-project-top-10-ci-cd-security-risks/blob/74b2c790d5512998f232480dde61d4d42fa692ae/CICD-SEC-09-Improper-Artifact-Integrity-Validation.md)).
-Each publisher and signer is documented at the commit that the code comments cite: softprops
+The signature extensions come from Scorecard
+([`impl.go`](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/probes/releasesAreSigned/impl.go#L43)
+and [`checks.md`](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md#L643)).
+
+Publishers: softprops
 ([`README.md`](https://github.com/softprops/action-gh-release/blob/81bcb42c54f46a088f17b147b5c05d4110f4e171/README.md#L92)),
 ncipollo
 ([`README.md`](https://github.com/ncipollo/release-action/blob/4197432cf2a5d841d2b2bd8b3dff50ec1284542b/README.md#L20)),
-`gh release`
+actions/upload-release-asset
+([`action.yml`](https://github.com/actions/upload-release-asset/blob/ef2adfe8cb8ebfa540930c452c576b3819990faa/action.yml#L8)),
+svenstaro
+([`README.md`](https://github.com/svenstaro/upload-release-action/blob/29e53e917877a24fad85510ded594ab3c9ca12de/README.md#L10)),
+and `gh release`
 ([`create.go`](https://github.com/cli/cli/blob/6fa5b58fbc9b54cb7fd57e63ad6315864467598b/pkg/cmd/release/create/create.go#L82),
-[`upload.go`](https://github.com/cli/cli/blob/6fa5b58fbc9b54cb7fd57e63ad6315864467598b/pkg/cmd/release/upload/upload.go#L40)),
-`actions/attest`
+[`upload.go`](https://github.com/cli/cli/blob/6fa5b58fbc9b54cb7fd57e63ad6315864467598b/pkg/cmd/release/upload/upload.go#L40)).
+
+Signers: `actions/attest`
 ([`README.md`](https://github.com/actions/attest/blob/8328c6e79c9e5a3aad215ba0398509307198c365/README.md#L11)),
 `actions/attest-build-provenance`
 ([`README.md`](https://github.com/actions/attest-build-provenance/blob/9d57eef8c06cd9d6b433effeeb7a6a77b3ff94ad/README.md#L9)),
@@ -353,11 +384,27 @@ ncipollo
 ([`README.md`](https://github.com/goreleaser/goreleaser-action/blob/b03eb69ccd2fde0f105714b562641f3b8d8850ab/README.md#L152)),
 `pypa/gh-action-pypi-publish`
 ([`README.md`](https://github.com/pypa/gh-action-pypi-publish/blob/291acab77c1c711c0667da4695ad2f428dcf00f3/README.md#L118)),
-`cosign sign-blob`
-([`README.md`](https://github.com/sigstore/cosign/blob/f3f035b91096657a55e06b250a0c60218b92c76d/README.md#L184)), `npm
-publish`
+`crazy-max/ghaction-import-gpg`
+([`README.md`](https://github.com/crazy-max/ghaction-import-gpg/blob/d841757ac5238e3fe43026108ae9f7496cc95157/README.md#L10)),
+`cosign` `sign-blob` and `attest-blob`
+([`cosign_attest-blob.md`](https://github.com/sigstore/cosign/blob/f3f035b91096657a55e06b250a0c60218b92c76d/doc/cosign_attest-blob.md)),
+`minisign`
+([`minisign.1`](https://github.com/jedisct1/minisign/blob/96eba7c33b85d3861f8a2be532ec8dca65c382b7/share/man/man1/minisign.1)),
+`codesign`
+([`codesign.1.html`](https://github.com/keith/xcode-man-pages/blob/c69a3ad8c757ab11c521842ba21c0b1620869c02/docs/codesign.1.html#L314)),
+`signtool`
+([`signtool.md`](https://github.com/MicrosoftDocs/win32/blob/bc82a65f74ef2c4f2f44a3d7db5f7cfebfdc3583/desktop-src/SecCrypto/signtool.md#L40)),
+`apksigner` ([Android developers](https://developer.android.com/tools/apksigner)), `jarsigner`
+([Oracle](https://docs.oracle.com/en/java/javase/21/docs/specs/man/jarsigner.html)), `goreleaser release`
+([`release.go`](https://github.com/goreleaser/goreleaser/blob/241b44bb91dbdcf324efc717386aa976de7b05cf/cmd/release.go#L48)
+and
+[`sign.md`](https://github.com/goreleaser/goreleaser/blob/241b44bb91dbdcf324efc717386aa976de7b05cf/www/content/customization/sign/sign.md)),
+`npm publish`
 ([`definitions.js`](https://github.com/npm/cli/blob/7acc37758c66bd6c7fb04d80e21b61c2e886a71a/workspaces/config/lib/definitions/definitions.js#L2007)),
-`gpg` ([`gpg.texi`](https://github.com/gpg/gnupg/blob/a17cd7e9089bb4b89cb0edc5731778c4d1906a0f/doc/gpg.texi#L137)).
+and `gpg` ([`gpg.texi`](https://github.com/gpg/gnupg/blob/a17cd7e9089bb4b89cb0edc5731778c4d1906a0f/doc/gpg.texi#L137)).
+The manual does not list abbreviations of `--detach-sign` on the command line, so `--detach-sig` and `--detach-si` were
+checked by running gpg 2.4.4, which signs with both. The manual's wording on abbreviation ([line
+4181](https://github.com/gpg/gnupg/blob/a17cd7e9089bb4b89cb0edc5731778c4d1906a0f/doc/gpg.texi#L4181)) implies it.
 
 **How to fix.** Add a step that signs or attests the assets before the upload, in the same workflow, and give its job
 the permissions it needs. For example, `actions/attest-build-provenance` with `subject-path` needs `id-token: write` and

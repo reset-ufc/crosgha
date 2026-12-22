@@ -781,6 +781,44 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+  upload-release-asset:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/upload-release-asset@ef2adfe8cb8ebfa540930c452c576b3819990faa # expect: unsigned-release
+        with:
+          asset_path: dist/app.tar.gz
+  svenstaro-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: svenstaro/upload-release-action@29e53e917877a24fad85510ded594ab3c9ca12de # expect: unsigned-release
+        with:
+          file: dist/app.zip
+  mixed-name:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4 # expect: unsigned-release
+        with:
+          files: dist/app-${{ github.ref_name }}.tar.gz
+          fail_on_unmatched_files: true
+  asset-from-output:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      # Nothing but an expression names the file, so the rule does not count it as an upload.
+      - uses: actions/upload-release-asset@ef2adfe8cb8ebfa540930c452c576b3819990faa
+        with:
+          asset_path: ${{ steps.pack.outputs.path }}
 ```
 
 **Compliant**
@@ -873,6 +911,44 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+  upload-release-asset:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/upload-release-asset@ef2adfe8cb8ebfa540930c452c576b3819990faa
+        with:
+          asset_path: dist/app.tar.gz
+  svenstaro-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: svenstaro/upload-release-action@29e53e917877a24fad85510ded594ab3c9ca12de
+        with:
+          file: dist/app.zip
+  mixed-name:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          files: dist/app-${{ github.ref_name }}.tar.gz
+          fail_on_unmatched_files: true
+  asset-from-output:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      # Nothing but an expression names the file, so the rule does not count it as an upload.
+      - uses: actions/upload-release-asset@ef2adfe8cb8ebfa540930c452c576b3819990faa
+        with:
+          asset_path: ${{ steps.pack.outputs.path }}
 ```
 
 ## `script-injection`
