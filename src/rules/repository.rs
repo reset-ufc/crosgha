@@ -428,7 +428,7 @@ pub fn unlocked(
                     &UNLOCKED,
                     step.key("uses"),
                     step.location.clone(),
-                    format!("`{key}` is not in `{LOCKFILE}`"),
+                    format!("`{key}` is not in the list of this workflow in `{LOCKFILE}`"),
                 )?;
                 if !honor_ignores || !super::ignored(&workflow, &finding) {
                     found.push(Located {

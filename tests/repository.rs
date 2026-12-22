@@ -786,7 +786,7 @@ fn unlocked_action_reports_only_onboarded_steps_missing_from_the_lockfile() {
     assert!(
         unlocked[0]
             .0
-            .contains("`actions/setup-node@v4` is not in `.github/workflows/actions.lock`"),
+            .contains("`actions/setup-node@v4` is not in the list of this workflow in `.github/workflows/actions.lock`"),
         "{stdout}"
     );
     assert!(unlocked[0].1.contains("ci.yml:"), "{stdout}");

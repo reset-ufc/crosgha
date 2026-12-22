@@ -8,7 +8,7 @@ use yamlpath::Route;
 
 use super::repository::LOCKFILE;
 use super::{Finding, Located, Options, Place, Rule, common};
-use crate::github::{ApiError, GitHub};
+use crate::github::{ApiError, GitHub, url_path};
 use crate::policy::{Persona, Severity};
 use crate::tree::Tree;
 use crate::workflow::Workflow;
@@ -415,7 +415,10 @@ pub fn impostor(
 /// Whether `sha` is on `base` or on a tag of `owner/repo`; `None` when the API cannot say.
 fn reaches(github: &GitHub, owner: &str, repo: &str, base: &str, sha: &str) -> Option<bool> {
     let comparison = github
-        .get(&format!("/repos/{owner}/{repo}/compare/{base}...{sha}"))
+        .get(&format!(
+            "/repos/{owner}/{repo}/compare/{}...{sha}",
+            url_path(base)
+        ))
         .ok()?;
     let on_branch = comparison
         .as_ref()
@@ -435,6 +438,14 @@ fn reaches(github: &GitHub, owner: &str, repo: &str, base: &str, sha: &str) -> O
     })
     .ok()?;
     Some(tagged)
+}
+
+/// Whether `name` has only the characters of an owner or repository name, and is not a relative path.
+fn repository_name(name: &str) -> bool {
+    !matches!(name, "" | "." | "..")
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"-._".contains(&byte))
 }
 
 /// The commits `actions.lock` records, each checked against the ref it was resolved from and the tags of
@@ -472,9 +483,11 @@ pub fn impostor_lockfile(tree: &dyn Tree, github: &GitHub) -> Result<Vec<Located
         else {
             continue;
         };
+        // The names go into an API path, so a key with other characters is not looked up.
         let Some((owner, repo)) = key
             .split_once('@')
             .and_then(|(name, _)| name.split_once('/'))
+            .filter(|(owner, repo)| [owner, repo].into_iter().all(|name| repository_name(name)))
         else {
             continue;
         };

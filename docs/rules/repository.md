@@ -156,7 +156,7 @@ An action that an onboarded workflow uses must be listed in the workflow depende
 
 **What it reports.** Each step of a workflow that `.github/workflows/actions.lock` lists under `workflows`, when the
 step's action is not in that workflow's list. The message names the action as the lockfile keys it, for example
-`actions/setup-node@v4` is not in `.github/workflows/actions.lock`. A sub-path action such as `actions/cache/save@v4.2.0`
+`actions/setup-node@v4`. A sub-path action such as `actions/cache/save@v4.2.0`
 is checked as `actions/cache@v4.2.0`, the key the lockfile uses. A workflow that the lockfile does not list is not
 onboarded, so nothing in it is checked. The rule does not report a reusable workflow call, a `./` or `$/` action, a
 `docker://` image, or an expression, because the lockfile does not list them. It does not follow the actions that a
@@ -168,12 +168,17 @@ checks their commits. Disable it with `rules.unlocked-action.disable` ([configur
 lockfile." ([workflow-dependency-lockfiles.md:30](https://github.com/github/docs/blob/44f009da482ef1470b37ffea456821014d892a1f/content/actions/concepts/security/workflow-dependency-lockfiles.md#L30))
 A step whose action has no lockfile entry is not covered by the lockfile's pinned commit.
 
+**How to fix.** Run [`gh actions-lock`](https://github.com/github/docs/blob/44f009da482ef1470b37ffea456821014d892a1f/content/actions/how-tos/secure-your-work/lock-workflow-dependencies.md)
+and commit the lockfile. `--fix` does not write it, because the tool resolves the commits online. To ignore a finding,
+see [ignoring findings](../configuration.md#ignoring-findings).
+
 **Example.** The fixture repository `tests/fixtures/repos/unlocked-action` has a lockfile that lists two of the three
 actions of `ci.yml`. The step `actions/setup-node@v4` is reported. The test
 `unlocked_action_reports_only_onboarded_steps_missing_from_the_lockfile` asserts that report and the steps that are not
 reported.
 
 All fixtures for this rule: [examples](../rule-examples.md#unlocked-action).
+
 ## `unprotected-deployment`
 
 A job that deploys must name an `environment`, so that the protection rules of the environment can hold the deployment.

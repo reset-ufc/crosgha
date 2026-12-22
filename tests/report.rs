@@ -497,7 +497,10 @@ const REPOSITORY_EXAMPLES: &[(&str, &[&str], &[&str])] = &[
             "repos/unlocked-action/.github/workflows/actions.lock",
             "repos/unlocked-action/.github/workflows/ci.yml",
         ],
-        &["repos/hardened/.github/workflows/security.yml"],
+        &[
+            "repos/hardened/.github/workflows/actions.lock",
+            "repos/hardened/.github/workflows/security.yml",
+        ],
     ),
     (
         "workflow-run-chain",
