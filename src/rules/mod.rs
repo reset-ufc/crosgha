@@ -576,11 +576,12 @@ pub fn detect_settings(
 }
 
 /// Repository-level rules for `tree`, a repository with a `.github` directory. `runs` holds the chain
-/// facts of the workflows the scan parsed.
+/// facts of the workflows the scan parsed. `repository` is its `owner/name`, when the scan knows it.
 pub fn detect_repository(
     tree: &dyn Tree,
     settings: &Settings,
     runs: &RunNodes,
+    repository: Option<&str>,
 ) -> Result<Vec<Located>, String> {
     let mut found = Vec::new();
     for (rule, detect) in REPOSITORY {
@@ -591,6 +592,13 @@ pub fn detect_repository(
                 settings.config.options(rule),
             )?);
         }
+    }
+    if enabled(&repository::TOOLING, settings) {
+        found.extend(repository::policy(
+            tree,
+            settings.github.as_ref(),
+            repository,
+        )?);
     }
     if enabled(&repository::WORKFLOW_RUN_CHAIN, settings) {
         found.extend(repository::workflow_run_chains(

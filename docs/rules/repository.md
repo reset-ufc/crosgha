@@ -1,25 +1,38 @@
 # Repository
 
-These rules read the repository around the workflows: which security tooling it runs, from the files next to the
-workflows, how its Actions settings are configured, from the GitHub API, and how its `workflow_run` workflows chain.
-`unprotected-deployment` reads a workflow file, but the protection it asks for is an environment setting.
+These rules read the repository around the workflows: which security tooling and policy files it has, from the files
+next to the workflows, how its Actions settings are configured, from the GitHub API, and how its `workflow_run`
+workflows chain. `unprotected-deployment` reads a workflow file, but the protection it asks for is an environment
+setting.
 
 ## `missing-security-tooling`
 
-Repositories should run dependency updates, CodeQL, dependency review, and OpenSSF Scorecard.
+Repositories should have a SECURITY.md and code owners for their workflows, and run dependency updates, CodeQL,
+dependency review, and OpenSSF Scorecard.
 
 | Severity | Persona | Scope | Fix | Equivalent in |
 |---|---|---|---|---|
 | note | auditor | repository | none | none |
 
-**What it reports.** Four separate findings, one per missing piece. The first is reported when no update config exists:
+**What it reports.** Six separate findings, one per missing piece. The first is reported when no update config exists:
 `.github/dependabot.yml` or `.yaml`, `.renovaterc`, or a `renovate.json`, `.github/renovate.json`, or `.renovaterc.json`
-(also with the extensions `.jsonc` and `.json5`). The other three are reported when no step of the
+(also with the extensions `.jsonc` and `.json5`). The next three are reported when no step of the
 `.github/workflows/*.yml` and `*.yaml` files uses `github/codeql-action/analyze`, `actions/dependency-review-action`, or
 `ossf/scorecard-action`. The names are read without case. A step that calls one of them through another action or a
 reusable workflow is not recognized, and neither is CodeQL's default setup, which has no workflow file. What an update
-config or a scanner step is set to do is not read. Apart from the update configs, it reads nothing outside
-`.github/workflows`, and inline ignore comments and the config `ignore` entries do not apply to it, because its findings
+config or a scanner step is set to do is not read.
+
+The fifth is reported when no `SECURITY.md` exists in `.github`, the root, or `docs`, in any letter case. With a token
+and a known repository (`--repository`, or a remote input), the owner's `.github` repository can supply one, if it is
+public. A failed API read reports nothing about it. Offline, that default is not read, and the message says so.
+
+The sixth is reported when no `CODEOWNERS` line gives an owner to a file in `.github/workflows`. The scan reads the
+first `CODEOWNERS` file that it finds in `.github`, the root, or `docs`, and a file over 3 MB counts as having no
+owners. A line it does not model (a leading `!`, a `[ ]`, a backslash, or a word that is neither an owner nor a comment)
+makes it report nothing about code owners. A repository without workflows gets no sixth finding.
+
+Apart from the update configs, the policy files, and the owner's `.github` repository, it reads nothing outside
+`.github/workflows`. Inline ignore comments and the config `ignore` entries do not apply to it, because its findings
 apply to the whole repository. Disable it with `rules.missing-security-tooling.disable`
 ([configuration](../configuration.md#config-file)).
 
@@ -50,39 +63,51 @@ jobs:
         run: make test
 ```
 
-Run on the fixture repository with `--offline --persona auditor`:
+Run on the fixture repository with `--offline --persona auditor` (findings of the other rules are left out):
 
 ```text
 note[missing-security-tooling]: repository has no automated dependency updates (Dependabot or Renovate)
  --> ./.github:1:1
   = at: repository
-  = help: Repositories should run dependency updates, CodeQL, dependency review, and OpenSSF Scorecard.
+  = help: Repositories should have a SECURITY.md and code owners for their workflows, and run dependency updates, CodeQL, dependency review, and OpenSSF Scorecard.
 
 note[missing-security-tooling]: repository has no CodeQL workflow
  --> ./.github:1:1
   = at: repository
-  = help: Repositories should run dependency updates, CodeQL, dependency review, and OpenSSF Scorecard.
+  = help: Repositories should have a SECURITY.md and code owners for their workflows, and run dependency updates, CodeQL, dependency review, and OpenSSF Scorecard.
 
 note[missing-security-tooling]: repository has no dependency review workflow
  --> ./.github:1:1
   = at: repository
-  = help: Repositories should run dependency updates, CodeQL, dependency review, and OpenSSF Scorecard.
+  = help: Repositories should have a SECURITY.md and code owners for their workflows, and run dependency updates, CodeQL, dependency review, and OpenSSF Scorecard.
 
 note[missing-security-tooling]: repository has no OpenSSF Scorecard workflow
  --> ./.github:1:1
   = at: repository
-  = help: Repositories should run dependency updates, CodeQL, dependency review, and OpenSSF Scorecard.
+  = help: Repositories should have a SECURITY.md and code owners for their workflows, and run dependency updates, CodeQL, dependency review, and OpenSSF Scorecard.
 
-Checked 1 workflow file: 10 findings (10 notes).
+note[missing-security-tooling]: repository has no SECURITY.md (looked in .github, the root, and docs; the owner's .github repository was not read)
+ --> ./.github:1:1
+  = at: repository
+  = help: Repositories should have a SECURITY.md and code owners for their workflows, and run dependency updates, CodeQL, dependency review, and OpenSSF Scorecard.
+
+note[missing-security-tooling]: repository has no code owners for .github/workflows (looked in .github, the root, and docs)
+ --> ./.github:1:1
+  = at: repository
+  = help: Repositories should have a SECURITY.md and code owners for their workflows, and run dependency updates, CodeQL, dependency review, and OpenSSF Scorecard.
 ```
 
-Every finding points at the repository as a whole, so the location is the `.github` directory, at line 1.
+Every finding points at the repository as a whole, so the location is the `.github` directory, at line 1. The sample is
+the output offline. With a token, the SECURITY.md message names the owner's `.github` repository instead of saying it
+was not read.
 
-Compliant: the [hardened fixture](https://github.com/reset-ufc/crosgha/tree/master/tests/fixtures/repos/hardened)
-holds an update config and one workflow that runs the three scanners:
+Compliant: the [hardened fixture](https://github.com/reset-ufc/crosgha/tree/master/tests/fixtures/repos/hardened) holds
+an update config, a SECURITY.md, a CODEOWNERS file, and one workflow that runs the three scanners:
 
 ```
 .github/
+├── CODEOWNERS
+├── SECURITY.md
 ├── dependabot.yml
 └── workflows/
     └── security.yml
@@ -92,7 +117,9 @@ That repository reports no `missing-security-tooling` finding.
 
 **How to fix.** Add `.github/dependabot.yml` with one `updates` entry per ecosystem, and a workflow that runs
 `github/codeql-action/init` and `github/codeql-action/analyze`, `actions/dependency-review-action` on pull requests, and
-`ossf/scorecard-action`. `--fix` does not rewrite this finding because it creates no files.
+`ossf/scorecard-action`. Add `.github/SECURITY.md` with how to report a vulnerability, and `.github/CODEOWNERS` with a
+line such as `/.github/workflows/ @your-team`. GitHub requires each owner to have write access to the repository.
+`--fix` does not rewrite this finding because it creates no files.
 
 All fixtures for this rule: [examples](../rule-examples.md#missing-security-tooling).
 

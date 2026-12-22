@@ -11,6 +11,16 @@
   ],
   "/advisories?ecosystem=actions&affects=tj-actions/changed-files@46.0.5": [],
   "/advisories?ecosystem=actions&affects=actions/checkout@4": [],
+  "/repos/fixture/.github": {
+    "default_branch": "main",
+    "visibility": "public"
+  },
+  "/repos/fixture/.github/contents/.github": [
+    {
+      "name": "SECURITY.md",
+      "type": "file"
+    }
+  ],
   "/repos/actions/checkout": {
     "default_branch": "main",
     "archived": false
