@@ -1889,6 +1889,154 @@ jobs:
         run: make publish
 ```
 
+## `privileged-container`
+
+Containers should not run with `--privileged` in `options`, which gives them every capability and host device.
+
+**Non-compliant**
+
+`tests/fixtures/rules/privileged-container.before.yml`
+
+```yaml
+name: Privileged containers
+on: push
+permissions: {}
+jobs:
+  job-container:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --privileged # expect: privileged-container
+    steps:
+      - run: echo job
+  job-container-true:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --privileged=true # expect: privileged-container
+    steps:
+      - run: echo true
+  service:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    services:
+      dind:
+        image: docker:dind
+        options: --privileged # expect: privileged-container
+    steps:
+      - run: echo service
+  among-others:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --cpus 1 --privileged --memory 1g # expect: privileged-container
+    steps:
+      - run: echo others
+  last-wins-true:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --privileged=false --privileged # expect: privileged-container
+    steps:
+      - run: echo last
+  self-hosted:
+    runs-on: [self-hosted, linux]
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --privileged # expect: privileged-container
+    steps:
+      - run: echo self-hosted
+  expression-after:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --privileged ${{ matrix.extra }} # expect: privileged-container
+    steps:
+      - run: echo after
+```
+
+**Compliant**
+
+`tests/fixtures/rules/privileged-container.clean.yml`
+
+```yaml
+name: Unprivileged containers
+on: push
+permissions: {}
+jobs:
+  explicit-false:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --privileged=false
+    steps:
+      - run: echo false
+  last-wins-false:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --privileged --privileged=false
+    steps:
+      - run: echo last
+  quoted-label:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --label "x --privileged"
+    steps:
+      - run: echo label
+  name-value:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    services:
+      db:
+        image: postgres:16
+        options: --name --privileged
+    steps:
+      - run: echo name
+  other-options:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --cpus 1 --health-cmd pg_isready
+    steps:
+      - run: echo other
+  expression-before:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: ${{ matrix.flags }} --privileged
+    steps:
+      - run: echo before
+  expression-glued:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --privileged${{ matrix.suffix }}
+    steps:
+      - run: echo glued
+  invalid-value:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --privileged=yes
+    steps:
+      - run: echo invalid
+```
+
 ## `missing-permissions-block`
 
 Jobs must declare GITHUB_TOKEN permissions instead of relying on defaults.
