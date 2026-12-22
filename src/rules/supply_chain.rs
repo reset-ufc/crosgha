@@ -1,7 +1,8 @@
 use yaml_serde::Value;
 
+use super::common::{self, Step};
 use super::shell::{self, Arg, Program, Spec};
-use super::{Finding, Options, Rule, common};
+use super::{Finding, Options, Rule};
 use crate::policy::{Persona, Severity};
 use crate::workflow::Workflow;
 
@@ -1009,6 +1010,169 @@ pub fn typosquatting(workflow: &Workflow) -> Result<Vec<Finding>, String> {
                 ),
             )?);
         }
+    }
+    Ok(findings)
+}
+
+// Release assets need a signature or an attestation that consumers can check. OWASP CICD-SEC-09
+// asks for artifact signing and verification (Sigstore and SLSA are its examples):
+// https://github.com/OWASP/www-project-top-10-ci-cd-security-risks/blob/74b2c790d5512998f232480dde61d4d42fa692ae/CICD-SEC-09-Improper-Artifact-Integrity-Validation.md
+// The tag is `artifact-poisoning`, the taxonomy's tag for artifacts that reach consumers without an
+// integrity check. No tag names a missing signature, so this one is the closest.
+// The SBOM is left out: OpenSSF OSPS-QA-02.02 asks for one with compiled assets only, which the
+// file does not show (https://github.com/ossf/security-baseline/blob/67734b36f91086e3ef187e4e08ee926b5d1c3ac8/baseline/OSPS-QA.yaml#L72).
+pub const UNSIGNED_RELEASE: Rule = Rule {
+    id: "unsigned-release",
+    summary: "Release assets uploaded by a workflow need a signature or an attestation in the same workflow.",
+    tag: "artifact-poisoning",
+    severity: Severity::Warning,
+    persona: Persona::Auditor,
+    equivalents: &[],
+    configurable: false,
+    relational: false,
+};
+
+/// Actions that upload one input's files as release assets, with the separators of that input.
+/// softprops/action-gh-release reads `files` as newline-delimited globs, and
+/// ncipollo/release-action reads `artifacts` as a comma-delimited list, both in their READMEs:
+/// https://github.com/softprops/action-gh-release/blob/81bcb42c54f46a088f17b147b5c05d4110f4e171/README.md#L92
+/// https://github.com/ncipollo/release-action/blob/4197432cf2a5d841d2b2bd8b3dff50ec1284542b/README.md#L20
+const UPLOAD_ACTIONS: &[(&str, &str, &[char])] = &[
+    ("softprops/action-gh-release", "files", &['\n']),
+    ("ncipollo/release-action", "artifacts", &['\n', ',']),
+];
+
+// `gh release create [<tag>] [<files>...]` and `gh release upload <tag> <files>...` in cli/cli at
+// 6fa5b58fbc9b54cb7fd57e63ad6315864467598b: pkg/cmd/release/create/create.go (`Use`, line 82, and
+// the flags, lines 212-224), and pkg/cmd/release/upload/upload.go (`Use`, line 40). The `--repo`
+// flag is persistent, from pkg/cmdutil/repo_override.go line 37.
+const RELEASE_CREATE: Spec = Spec {
+    short: &['F', 'R', 'n', 't'],
+    long: &[
+        "discussion-category",
+        "notes",
+        "notes-file",
+        "notes-start-tag",
+        "repo",
+        "target",
+        "title",
+    ],
+};
+const RELEASE_UPLOAD: Spec = Spec {
+    short: &['R'],
+    long: &["repo"],
+};
+
+/// Whether a step in the workflow signs or attests what it publishes. The attest actions create signed
+/// attestations (actions/attest at 8328c6e79c9e5a3aad215ba0398509307198c365, README lines 11-12;
+/// attest-build-provenance at 9d57eef8c06cd9d6b433effeeb7a6a77b3ff94ad, lines 9-10; attest-sbom, a
+/// wrapper of actions/attest, at 4c8abdcbea4a6b66f70fd1169e70af4bf5b13701, line 10). Sigstore's
+/// gh-action-sigstore-python signs files (8e4c09de85da1cf66a669af499d63732eeb28399, README line 8).
+/// GoReleaser signs when its configuration enables signing (goreleaser-action at
+/// b03eb69ccd2fde0f105714b562641f3b8d8850ab, README lines 152-156), and PyPI attests distribution files
+/// by default with Trusted Publishing (pypa/gh-action-pypi-publish at
+/// 291acab77c1c711c0667da4695ad2f428dcf00f3, README lines 118-120). The file cannot show whether those
+/// configurations apply, so their steps count as signers.
+const SIGNERS: &[&str] = &[
+    "actions/attest",
+    "actions/attest-build-provenance",
+    "actions/attest-sbom",
+    "sigstore/gh-action-sigstore-python",
+    "goreleaser/goreleaser-action",
+    "pypa/gh-action-pypi-publish",
+];
+
+/// Whether `script` signs files: `gpg` with `--sign`, `--clearsign`, or `--detach-sign` (`-s` or
+/// `-b`), which GnuPG's manual at gnupg/gnupg a17cd7e9089bb4b89cb0edc5731778c4d1906a0f defines in
+/// doc/gpg.texi lines 137-162; `cosign sign-blob`, which signs files
+/// (sigstore/cosign f3f035b91096657a55e06b250a0c60218b92c76d, README line 184); and `npm publish`,
+/// which generates provenance on its own with Trusted Publishing or the `provenance` option (npm/cli
+/// at 7acc37758c66bd6c7fb04d80e21b61c2e886a71a, workspaces/config/lib/definitions/definitions.js
+/// lines 2007-2019). `cosign sign` signs images, not files, so it does not count.
+fn signs(script: &str) -> bool {
+    shell::commands(script).iter().any(|command| {
+        shell::program(&command.words).is_some_and(|program| match program.name {
+            "gpg" | "gpg2" => shell::args(program.args, &shell::Spec::NONE).any(|arg| match arg {
+                Arg::Short(letter, _) => matches!(letter, 's' | 'b'),
+                Arg::Long(name, _) => {
+                    matches!(name, "sign" | "clearsign" | "clear-sign" | "detach-sign")
+                }
+                Arg::Operand(_) => false,
+            }),
+            "cosign" => program.args.first().copied() == Some("sign-blob"),
+            "npm" => program.args.first().copied() == Some("publish"),
+            _ => false,
+        })
+    })
+}
+
+/// The publisher that `step` uploads release assets with, when the step names at least one file:
+/// the action's name, or `gh release create` or `upload` with a file operand. The tag of `create`
+/// is optional, so a single operand may be a file and is not counted.
+fn publisher(step: &Step) -> Option<String> {
+    if step.uses().is_some() {
+        let (action, input, separators) = UPLOAD_ACTIONS
+            .iter()
+            .find(|(action, ..)| step.uses_action(action))?;
+        let uploads = step
+            .input_str(input)?
+            .split(|c| separators.contains(&c))
+            .map(str::trim)
+            .any(|file| !file.is_empty() && !file.contains("${{"));
+        return uploads.then(|| (*action).to_owned());
+    }
+    let commands = shell::commands(step.run()?);
+    commands.iter().find_map(|command| {
+        let program = shell::program(&command.words)?;
+        if program.name != "gh" {
+            return None;
+        }
+        let [release, sub, rest @ ..] = program.args else {
+            return None;
+        };
+        let spec = match (*release, *sub) {
+            ("release", "create") => &RELEASE_CREATE,
+            ("release", "upload") => &RELEASE_UPLOAD,
+            _ => return None,
+        };
+        let operands = shell::args(rest, spec).filter_map(|arg| match arg {
+            Arg::Operand(word) => Some(word),
+            _ => None,
+        });
+        operands
+            .skip(1)
+            .any(|file| !file.contains("${{"))
+            .then(|| format!("gh release {sub}"))
+    })
+}
+
+/// Release uploads with no signing or attesting step anywhere in the workflow file, one finding per
+/// uploading step. A job that calls a reusable workflow may sign inside a file this scan does not
+/// read, so the whole workflow gets no finding then.
+pub fn unsigned_release(workflow: &Workflow) -> Result<Vec<Finding>, String> {
+    let jobs = common::jobs(workflow);
+    if jobs.iter().any(|job| job.get("uses").is_some()) {
+        return Ok(Vec::new());
+    }
+    let steps: Vec<Step> = jobs.iter().flat_map(common::steps).collect();
+    let signed = steps.iter().any(|step| {
+        SIGNERS.iter().any(|action| step.uses_action(action)) || step.run().is_some_and(signs)
+    });
+    if signed {
+        return Ok(Vec::new());
+    }
+    let mut findings = Vec::new();
+    for step in &steps {
+        let Some(publisher) = publisher(step) else {
+            continue;
+        };
+        findings.push(common::finding(
+            workflow,
+            &UNSIGNED_RELEASE,
+            step.anchor(),
+            step.location.clone(),
+            format!("`{publisher}` uploads release assets, but no step in this workflow signs or attests them"),
+        )?);
     }
     Ok(findings)
 }

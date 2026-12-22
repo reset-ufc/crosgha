@@ -1,7 +1,7 @@
 # Supply chain
 
 These rules follow the code a workflow pulls in before it runs: which package version, which downloaded script,
-which action, which commit, and which action repository. Six read one file, five ask the GitHub API, and one reads
+which action, which commit, and which action repository. Seven read one file, five ask the GitHub API, and one reads
 the Dependabot config next to the workflows. None of them has a fix.
 
 ## `unpinned-package`
@@ -293,6 +293,78 @@ rewrite it. To ignore a finding, see
 [ignoring findings](../configuration.md#ignoring-findings).
 
 All fixtures for this rule: [examples](../rule-examples.md#unverified-remote-script).
+
+## `unsigned-release`
+
+Release assets uploaded by a workflow need a signature or an attestation in the same workflow.
+
+| Severity | Persona | Scope | Fix | Equivalent in |
+|---|---|---|---|---|
+| warning | auditor | workflow | none | none |
+
+**What it reports.** Each step that uploads release assets, when no step in the workflow file signs or attests anything.
+An upload is `softprops/action-gh-release` with a non-empty `files` input, `ncipollo/release-action` with a non-empty
+`artifacts` input, or a `run` step with `gh release create <tag> <file>...` or `gh release upload <tag> <file>...`. For
+`create`, one operand is not an upload, because it may be the tag. A file name with `${{ }}` does not count, and a
+release with no assets is not reported. The message names the publisher. The finding sits on the step's `uses:` or
+`run:` line, once per step.
+
+Signing is counted anywhere in the file, in any job, and these steps sign or attest: `actions/attest`,
+`actions/attest-build-provenance`, `actions/attest-sbom`, `sigstore/gh-action-sigstore-python`,
+`goreleaser/goreleaser-action`, and `pypa/gh-action-pypi-publish`; `cosign sign-blob`; `npm publish`; and `gpg` with
+`--sign`, `--clearsign`, `--detach-sign`, `-s`, or `-b`. A detached signature of a checksum file counts, because OpenSSF
+accepts "a signed manifest including each asset's cryptographic hashes". A job that calls a reusable workflow gets no
+finding for the whole file, since that workflow may sign in a file this scan does not read.
+
+The GoReleaser action, PyPI, and `npm publish` count as signers although the file may not sign: GoReleaser signs when
+its own configuration enables `signs`, PyPI attests by default with Trusted Publishing, and npm generates provenance
+with Trusted Publishing or the `provenance` option. The file does not show whether those settings apply, so the rule
+does not report them.
+
+**Not reported, and why.** An SBOM alone does not prove a smell. OpenSSF OSPS-QA-02.02 asks for an SBOM for "all
+compiled released software assets", and the file does not show whether the assets are compiled. An `actions/attest-sbom`
+step counts as an attestation, so it satisfies this rule. Publishers the rule does not recognize, such as cargo-dist's
+`dist host`, or other upload actions, are not reported either.
+
+**Known false positive.** Platform code signing is not a step the rule recognizes. An Android APK signed by a Gradle
+keystore, or a macOS app signed with `codesign`, is reported when the workflow has no other signing step.
+
+**What the sources say.** OpenSSF OSPS-BR-06.01: "When an official release is created, that release MUST be signed or
+accounted for in a signed manifest including each asset's cryptographic hashes"
+([`OSPS-BR.yaml`](https://github.com/ossf/security-baseline/blob/67734b36f91086e3ef187e4e08ee926b5d1c3ac8/baseline/OSPS-BR.yaml#L195)).
+OWASP CICD-SEC-9 recommends artifact signing and verification, with Sigstore and SLSA as examples
+([CICD-SEC-09](https://github.com/OWASP/www-project-top-10-ci-cd-security-risks/blob/74b2c790d5512998f232480dde61d4d42fa692ae/CICD-SEC-09-Improper-Artifact-Integrity-Validation.md)).
+Each publisher and signer is documented at the commit that the code comments cite: softprops
+([`README.md`](https://github.com/softprops/action-gh-release/blob/81bcb42c54f46a088f17b147b5c05d4110f4e171/README.md#L92)),
+ncipollo
+([`README.md`](https://github.com/ncipollo/release-action/blob/4197432cf2a5d841d2b2bd8b3dff50ec1284542b/README.md#L20)),
+`gh release`
+([`create.go`](https://github.com/cli/cli/blob/6fa5b58fbc9b54cb7fd57e63ad6315864467598b/pkg/cmd/release/create/create.go#L82),
+[`upload.go`](https://github.com/cli/cli/blob/6fa5b58fbc9b54cb7fd57e63ad6315864467598b/pkg/cmd/release/upload/upload.go#L40)),
+`actions/attest`
+([`README.md`](https://github.com/actions/attest/blob/8328c6e79c9e5a3aad215ba0398509307198c365/README.md#L11)),
+`actions/attest-build-provenance`
+([`README.md`](https://github.com/actions/attest-build-provenance/blob/9d57eef8c06cd9d6b433effeeb7a6a77b3ff94ad/README.md#L9)),
+`actions/attest-sbom`
+([`README.md`](https://github.com/actions/attest-sbom/blob/4c8abdcbea4a6b66f70fd1169e70af4bf5b13701/README.md#L10)),
+`sigstore/gh-action-sigstore-python`
+([`README.md`](https://github.com/sigstore/gh-action-sigstore-python/blob/8e4c09de85da1cf66a669af499d63732eeb28399/README.md#L8)),
+`goreleaser/goreleaser-action`
+([`README.md`](https://github.com/goreleaser/goreleaser-action/blob/b03eb69ccd2fde0f105714b562641f3b8d8850ab/README.md#L152)),
+`pypa/gh-action-pypi-publish`
+([`README.md`](https://github.com/pypa/gh-action-pypi-publish/blob/291acab77c1c711c0667da4695ad2f428dcf00f3/README.md#L118)),
+`cosign sign-blob`
+([`README.md`](https://github.com/sigstore/cosign/blob/f3f035b91096657a55e06b250a0c60218b92c76d/README.md#L184)), `npm
+publish`
+([`definitions.js`](https://github.com/npm/cli/blob/7acc37758c66bd6c7fb04d80e21b61c2e886a71a/workspaces/config/lib/definitions/definitions.js#L2007)),
+`gpg` ([`gpg.texi`](https://github.com/gpg/gnupg/blob/a17cd7e9089bb4b89cb0edc5731778c4d1906a0f/doc/gpg.texi#L137)).
+
+**How to fix.** Add a step that signs or attests the assets before the upload, in the same workflow, and give its job
+the permissions it needs. For example, `actions/attest-build-provenance` with `subject-path` needs `id-token: write` and
+`attestations: write` ([`oidc-missing-permission`](permissions-secrets.md#oidc-missing-permission)). The rule has no
+`--fix`. To ignore a finding, see [ignoring findings](../configuration.md#ignoring-findings).
+
+All fixtures for this rule: [examples](../rule-examples.md#unsigned-release).
 
 ## `typosquatted-action`
 
