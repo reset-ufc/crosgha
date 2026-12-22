@@ -15,17 +15,17 @@ Untrusted event data and composite action inputs must not be expanded into scrip
 |---|---|---|---|---|
 | error | regular | workflow | none | zizmor: `template-injection`; actionlint: `expression`; ghlint: `ShellScriptInjection`, `JSScriptInjection` |
 
-**What it reports.** A step's `run` script, or the `script` input of `actions/github-script`, that expands an
-untrusted context with `${{ }}`. Untrusted contexts are `github.event` paths ending in `body`, `default_branch`,
-`email`, `head_ref`, `label`, `message`, `name`, `page_name`, `ref`, `title`, `head_branch`, or `display_title`;
-`github.head_ref`; the `changes.<field>.from` value an `edited` event carries for one of those fields; and
-`toJSON()` of `github`, `github.event`, or an object that holds free text such as `issue`, `pull_request`,
-`comment`, `review`, or `workflow_run`, except when the value ends in a field that holds a number, flag, hash, enum,
-timestamp, or URL. In
-an action file, `inputs.*` reads count as untrusted too, since the caller chooses them. Index syntax, upper case,
-and spaces inside the brackets name the same path. Comparisons, `!`, and the boolean functions `contains`,
-`startsWith`, and `endsWith` return only true or false, so they are not reported; `&&` and `||` return an operand,
-so they are. A value passed through `env` is not reported, because the script reads it as data.
+**What it reports.** A step's `run` script, or the `script` input of `actions/github-script`, that expands an untrusted
+context with `${{ }}`. Untrusted contexts are `github.event` paths ending in `body`, `default_branch`, `email`,
+`head_ref`, `label`, `message`, `name`, `page_name`, `ref`, `title`, `head_branch`, or `display_title`;
+`github.head_ref`; the `changes.<field>.from` value an `edited` event carries for one of those fields; and `toJSON()` of
+`github`, `github.event`, or an object that holds free text such as `issue`, `pull_request`, `comment`, `review`, or
+`workflow_run`, except when the value ends in a field that holds a number, flag, hash, enum, timestamp, or URL. In an
+action file, `inputs.*` reads count as untrusted too, since the caller chooses them. String inputs of a workflow are
+reported by [`workflow-input-injection`](#workflow-input-injection) at the pedantic persona. Index syntax, upper case,
+and spaces inside the brackets name the same path. Comparisons, `!`, and the boolean functions `contains`, `startsWith`,
+and `endsWith` return only true or false, so they are not reported; `&&` and `||` return an operand, so they are. A
+value passed through `env` is not reported, because the script reads it as data.
 
 **Why it matters.** GitHub
 [documents](https://docs.github.com/en/actions/concepts/security/script-injections) that a context expanded into a
@@ -81,6 +81,85 @@ JavaScript handles it. Validate it where the script uses it as an argument or a 
 because the step needs a new `env` entry and a new way to read the value. To ignore a finding, see [ignoring findings](../configuration.md#ignoring-findings).
 
 All fixtures for this rule: [examples](../rule-examples.md#script-injection).
+
+## `workflow-input-injection`
+
+String inputs of `workflow_dispatch` and `workflow_call` must not be expanded into scripts with `${{ }}`.
+
+| Severity | Persona | Scope | Fix | Equivalent in |
+|---|---|---|---|---|
+| warning | pedantic | workflow | none | none |
+
+**What it reports.** A step's `run` script, or the `script` input of `actions/github-script`, that expands an input
+declared with `type: string` under `on.workflow_dispatch.inputs` or `on.workflow_call.inputs`. The read is `inputs.NAME`
+or `github.event.inputs.NAME`, in any casing and in index syntax, and it must be the value of the `${{ }}`: either the
+whole expression, or one `||` operand that is exactly that read. Comparisons, `!`, `&&`, and function calls do not reach
+the script, so `${{ inputs.v == 'x' && 'a' || 'b' }}` and `${{ inputs.v != '' }}` are not reported. A
+`workflow_dispatch` input with no `type` is a string, as GitHub's parser defaults it
+([workflow-dispatch.ts](https://github.com/actions/languageservices/blob/4043eda158e16579cc5fb1b0b07a4bce2a76f0b5/workflow-parser/src/model/converter/workflow-dispatch.ts#L46)).
+A `workflow_call` input with no `type` is not reported, because GitHub's schema requires one
+([workflow-v1.0.json](https://github.com/actions/languageservices/blob/8e5973b4c9a14ebd526a44799823ac168dbcd291/workflow-parser/src/workflow-v1.0.json))
+and refuses the workflow. An input is not reported when one of its declarations gives another type, or when its type is
+`boolean`, `number`, `choice`, or `environment`. An expression that reads an untrusted context is left to
+[`script-injection`](#script-injection), so one expression gets one finding. A value passed through `env` is not
+reported.
+
+**Why it matters.** OWASP says to "always use intermediate environment variables to pass any context into `run:`" and
+adds that "some input contexts may appear relatively safe, it is better to always follow this approach"
+([line 187](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L187)).
+OpenSSF asks a project to sanitize its manual inputs: "manual inputs to a workflow cannot be reviewed"
+([OSPS-BR-01.04](https://github.com/ossf/security-baseline/blob/67734b36f91086e3ef187e4e08ee926b5d1c3ac8/baseline/OSPS-BR.yaml#L59)).
+
+**Why pedantic.** Running a workflow by hand requires write access to the repository
+([manually-run-a-workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)),
+so the risk is lower than for [`script-injection`](#script-injection), which is at the regular persona. zizmor's
+[`template-injection`](https://github.com/zizmorcore/zizmor/blob/cb7d0e4035c43ead75fef24cd84e40cf7c92422f/docs/audits.md#template-injection)
+flags every template expansion in code contexts at its pedantic and auditor personas, even when it is likely safe.
+
+**Example.**
+
+```yaml
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        type: string
+        required: true
+permissions: {}
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: echo "Releasing ${{ inputs.version }}"
+```
+
+Compliant:
+
+```yaml
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        type: string
+        required: true
+permissions: {}
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - env:
+          VERSION: ${{ inputs.version }}
+        run: echo "Releasing $VERSION"
+```
+
+**How to fix.** Move the expression to the step's `env` and read the variable in the script, as for
+[`script-injection`](#script-injection). `--fix` does not rewrite it.
+
+All fixtures for this rule: [examples](../rule-examples.md#workflow-input-injection).
 
 ## `github-env-injection`
 

@@ -274,6 +274,24 @@ pub fn input_reads(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// The `||` operands of `expression`, trimmed. An operand keeps any `&&`, comparison, `!`, or call
+/// inside it, so an operand that is only a context read is the value the expression yields.
+pub fn fallbacks(expression: &str) -> Vec<&str> {
+    split_outside_groups(expression, "||")
+        .into_iter()
+        .map(str::trim)
+        .collect()
+}
+
+/// The name in `operand` when it is exactly one `context.NAME` or `context['NAME']` read, in any
+/// casing. `context` is lowercase and may be dotted, as in `github.event.inputs`. The lowercase name
+/// is returned, since the runner looks keys up case-insensitively.
+pub fn bare_read(operand: &str, context: &str) -> Option<String> {
+    let text = dotted(&operand.trim().to_ascii_lowercase());
+    let name = text.strip_prefix(context)?.trim_start().strip_prefix('.')?;
+    (!name.is_empty() && name.bytes().all(is_context_char)).then(|| name.to_owned())
+}
+
 /// Whether `expression` reads one named secret, in any casing and in property or index syntax. The
 /// text between single quotes is a literal (`''` reads as closing and reopening one), so it is skipped.
 pub fn reads_named_secret(expression: &str) -> bool {
