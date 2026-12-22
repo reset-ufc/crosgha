@@ -313,6 +313,6 @@ Zizmor compatibility is in [Configuration](configuration.md). Migrating Action s
 
 crosgha never embeds, vendors, or shells out to another detector. No zizmor, actionlint, poutine, or ghalint crate runs
 inside it to find smells or validate fixes, and none of them runs on this repository's own workflows: crosgha checks
-those in CI and in the pre-push hook. Each rule cites its concept and primary source above it, and the list of untrusted
+those in CI. Each rule cites its concept and primary source above it, and the list of untrusted
 contexts comes from GitHub's documentation. The compatibility layer only reads other tools' config, accepts their rule
 IDs, and rewrites their Action steps in `migrate`.

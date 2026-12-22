@@ -38,7 +38,7 @@ tool map, curated smell taxonomy, and reproduction harness.
 | One-time hook setup after cloning | `make setup` (sets `core.hooksPath=.githooks`) |
 | Build / run | `cargo build --release` · `cargo run` |
 | Format Rust | `cargo fmt-style` (never plain `cargo fmt`: it skips the options of rule 6) |
-| Everything the pre-push hook checks | `make check` (whitespace, `mkdocs build --strict` when uv is installed, `cargo fmt-style --check`, clippy `-D warnings`, tests, dogfood, cargo-deny). When a push changes no path listed in `ci.yml`'s `paths`, CI does not run and the hook skips the cargo checks; it builds the site only when a push changes a path listed in `docs.yml`'s `paths` |
+| Everything the pre-push hook checks | `make check` (whitespace, `cargo fmt-style --check`, clippy `-D warnings`; a push that changes no Rust code or lint configuration skips the last two). Tests, dogfood, cargo-deny, and `mkdocs build --strict` run only in CI, on pushes to `master` and `next` and on pull requests to them, when the change touches a path listed in `ci.yml` or `docs.yml` (`docs.yml` runs on no push to `next`, since its push deploys the site) |
 | Rule catalog (id, tag, severity, persona, scope) | `cargo run -- --list-rules` (`-f json` adds summaries, equivalents, and `configurable`) |
 | Release plan preview (offline) | `.tools/bin/dist plan` |
 
@@ -51,7 +51,7 @@ Before creating, editing, or moving a file, read the accepted entries in `docs/s
    - generic crates, with caret requirements: `anstream`, `anstyle`, `clap`, `serde`, `serde_json`, `ureq`
    - allowed but unused, pinned with `=` if ever added: `github-actions-models`, `github-actions-expressions`
 
-   Never embed, vendor, or shell out to another detector (zizmor's audit crate, actionlint, poutine, …) for detection or fix validation. Rule *concepts* come from the literature and tool docs, cited in code comments. Our own untrusted-context list is derived from GitHub's docs. Schemas are data, not detectors: key sets may be derived from GitHub's published schema (`actions/languageservices`) and cross-checked against SchemaStore, each cited with a commit SHA in a code comment, but no JSON Schema validator crate and no vendored schema file, since SchemaStore disagrees with GitHub's schema and is the source ghlint validates against. No third-party linter runs on this repo either: crosgha checks our own workflows in CI and the pre-push hook. cargo-deny is allowed because it checks dependencies, not workflows: RustSec advisories, licenses, sources, and a ban on the `zizmor` crate (`deny.toml`). `clippy.toml` enforces rules 1 and 2 (and part of rule 6): only `src/hook.rs` runs a process, and only `filesystem::replace` writes a workflow. Compatibility is allowed: reading another tool's config format, accepting its rule IDs as aliases, and rewriting its Action step in `migrate`. Running or porting its detection logic is not.
+   Never embed, vendor, or shell out to another detector (zizmor's audit crate, actionlint, poutine, …) for detection or fix validation. Rule *concepts* come from the literature and tool docs, cited in code comments. Our own untrusted-context list is derived from GitHub's docs. Schemas are data, not detectors: key sets may be derived from GitHub's published schema (`actions/languageservices`) and cross-checked against SchemaStore, each cited with a commit SHA in a code comment, but no JSON Schema validator crate and no vendored schema file, since SchemaStore disagrees with GitHub's schema and is the source ghlint validates against. No third-party linter runs on this repo either: crosgha checks our own workflows in CI. cargo-deny is allowed because it checks dependencies, not workflows: RustSec advisories, licenses, sources, and a ban on the `zizmor` crate (`deny.toml`). `clippy.toml` enforces rules 1 and 2 (and part of rule 6): only `src/hook.rs` runs a process, and only `filesystem::replace` writes a workflow. Compatibility is allowed: reading another tool's config format, accepting its rule IDs as aliases, and rewriting its Action step in `migrate`. Running or porting its detection logic is not.
 2. **Fix validation is ours.** A fix is accepted only when all three hold:
    - the patched file re-parses
    - the targeted smell is gone and no new smell appeared
@@ -67,7 +67,7 @@ Before creating, editing, or moving a file, read the accepted entries in `docs/s
    - `concurrency` in CI
    - `persist-credentials: false`
 
-   `.githooks/pre-push` and CI run crosgha on `.github/workflows` with `--offline --persona pedantic`. Accepted exceptions need a written reason in a comment next to the exception.
+   CI runs crosgha on `.github/workflows` with `--offline --persona pedantic`. Accepted exceptions need a written reason in a comment next to the exception.
 5. **Toolchain.** The Rust toolchain is pinned only in `mise.toml` (1.97), matching the workspace; `rust-version` in `Cargo.toml` declares the same minimum. `.githooks/pre-push` re-runs itself under `mise exec` when mise is not active in the calling shell (e.g., `gh repo create --push`, IDEs), so it never falls back to rustup's default toolchain. CI installs it with `jdx/mise-action`, whose mise binary is pinned by version and sha256. Local CLIs (e.g., `dist`, `cargo-deny`) live in `.tools/` (gitignored), installed with `cargo install --root .tools <crate> --locked`.
 6. **Rust style.** Every Rust change, in `src/` and `tests/`, must follow [docs/rust-style.md](docs/rust-style.md), an adapted copy of the Google Rust Style Guide. Read it before writing or reviewing Rust. A change that breaks it is not done, even when it compiles and the tests pass.
    - **Checked by tools:** `cargo fmt-style --check` and clippy `-D warnings` run in `.githooks/pre-push` and CI, configured in `.cargo/config.toml`, `[lints.clippy]` in `Cargo.toml`, `clippy.toml`, and `src/lib.rs`. Fix the code instead of weakening them. An accepted exception is `#[expect(clippy::<lint>, reason = "...")]` on the smallest item that needs it, never `#[allow]` and never `--no-verify`.
@@ -133,7 +133,7 @@ tests/action.rs             Action entry point against a local release server
 tests/install.rs            install.sh piped into sh against the same server
 tests/common/               shared test helpers: the binary, fixtures, TempDir, the fake GitHub API, the release server
 tests/fixtures/             rules/, actions/, online/ (+ api.json), repos/, follow/, migrate/, and CLI inputs
-.githooks/                  commit-msg (Conventional Commits), pre-push (full check)
+.githooks/                  commit-msg (Conventional Commits), pre-push (whitespace, format, lint)
 .github/workflows/          ci.yml, release-please.yml (tags, draft release, dispatches release.yml), release.yml (cargo-dist, workflow_dispatch only)
 release-please-config.json  release PR + changelog config (manifest: .release-please-manifest.json)
 dist-workspace.toml         cargo-dist target: x86_64-unknown-linux-musl only (static, so it also runs in Alpine job containers)

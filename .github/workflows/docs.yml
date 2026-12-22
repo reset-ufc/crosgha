@@ -9,7 +9,7 @@ on:
       - "requirements-docs.txt"
       - ".github/workflows/docs.yml"
   pull_request:
-    branches: [master]
+    branches: [master, next]
     paths:
       - "docs/**"
       - "mkdocs.yml"
