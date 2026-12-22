@@ -718,6 +718,26 @@ fn readability_reports_workflow_file_names_that_are_not_lower_case_kebab() {
     );
 }
 
+#[test]
+fn workflow_file_size_limit_allows_exactly_500_kib() {
+    // The limits page says "500 KB" without defining it; the rule reads it as 512000 bytes.
+    const LIMIT: usize = 500 * 1024;
+    let base = "name: Size\non: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n      - run: echo hi\n";
+    let dir = TempDir::new("file-size");
+    let padded = |bytes: usize| format!("{base}#{}\n", "x".repeat(bytes - base.len() - 2));
+    fs::write(dir.join("at-limit.yml"), padded(LIMIT)).unwrap();
+    fs::write(dir.join("over-limit.yml"), padded(LIMIT + 1)).unwrap();
+    let report = |file: &str| {
+        let output = bin().arg(dir.join(file)).output().unwrap();
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert!(!report("at-limit.yml").contains("workflow file is"));
+    assert!(
+        report("over-limit.yml")
+            .contains("workflow file is 512001 bytes; the maximum is 512000 (500 KB)")
+    );
+}
+
 /// `--sarif-file` never replaces an input of the scan or a file in `.github/workflows`. Every
 /// refused path exits 2 with its file unchanged, and `--fix` writes no fix either.
 #[cfg(unix)]
