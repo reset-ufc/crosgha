@@ -345,6 +345,21 @@ pub fn schema(workflow: &Workflow) -> Result<Vec<Finding>, String> {
                 ),
             ));
         }
+        // `workflow-call-input-definition` requires `type`; `workflow_dispatch` defaults it to string
+        // (`workflow-v1.0.json`, same commit as above).
+        if trigger.name == "workflow_call" {
+            for (name, declaration) in inputs.into_iter().flatten() {
+                if let Some(name) = name.as_str()
+                    && declaration.get("type").is_none()
+                {
+                    problems.push((
+                        trigger.route.with_key("inputs").with_key(name.to_owned()),
+                        "workflow".to_owned(),
+                        format!("`workflow_call` input `{name}` has no `type`"),
+                    ));
+                }
+            }
+        }
     }
     for (route, location, scope) in &scopes {
         // "The combination of `queue: max` and `cancel-in-progress: true` is not allowed."

@@ -21,7 +21,8 @@ workflow and sets a key only a job with steps may set; an `if` on a job or a ste
 expression; a job with neither `runs-on` nor `uses`; a `uses` value, for a job or a step, that holds `${{ }}`; a step
 `id` used twice in the same list of steps, where a `parallel` block is its own list and ids compare exactly; a step that
 does not have exactly one of `uses`, `run`, `parallel`, `wait`, `wait-all`, or `cancel`; a `needs` entry naming a job
-that does not exist, or one that never starts because of a dependency cycle; more than 25 `workflow_dispatch` inputs;
+that does not exist, or one that never starts because of a dependency cycle; more than 25 `workflow_dispatch` inputs; a
+`workflow_call` input without `type`;
 `queue: max` combined with `cancel-in-progress: true`; and a `permissions` block with a shorthand other than `read-all`
 or `write-all`, an unknown scope, or a level the scope does not accept (`id-token` and `copilot-requests` take `write`
 or `none`; `models` and `vulnerability-alerts` take `read` or `none`; the others take `read`, `write`, or `none`). Also

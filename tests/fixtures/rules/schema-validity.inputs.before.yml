@@ -1,0 +1,36 @@
+name: Workflow inputs
+on:
+  workflow_dispatch:
+    inputs:
+      # An input of `workflow_dispatch` with no type is a string.
+      untyped:
+        description: Version to build
+  workflow_call:
+    inputs:
+      described: # expect: schema-validity
+        description: Version to build
+        required: true
+      empty: {} # expect: schema-validity
+      bare: # expect: schema-validity
+      typed:
+        type: string
+      # YAML allows spaces before the colon.
+      aligned:
+        required : true
+        type     : string
+    secrets:
+      token:
+        required: true
+    outputs:
+      digest:
+        value: ${{ jobs.build.outputs.digest }}
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - id: build
+        run: make build
