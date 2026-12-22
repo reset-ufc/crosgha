@@ -252,6 +252,106 @@ jobs:
       - run: pnpm --package cowsay@1.6.0 -c dlx 'echo hi | cowsay'
 ```
 
+## `unfrozen-install`
+
+Installs must read the lock file as it is, without rewriting it.
+
+**Non-compliant**
+
+`tests/fixtures/rules/unfrozen-install.before.yml`
+
+```yaml
+name: Unfrozen installs
+on: [push]
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: npm install # expect: unfrozen-install
+      - run: npm i # expect: unfrozen-install
+      - run: npm isntall --omit=dev # expect: unfrozen-install
+      - run: npm --prefix ./tools install # expect: unfrozen-install
+      - run: npm install --workspace packages/app # expect: unfrozen-install
+      - run: npm install > install.log # expect: unfrozen-install
+      - run: pnpm install --no-frozen-lockfile # expect: unfrozen-install
+      - run: pnpm i --no-frozen-lockfile --filter web # expect: unfrozen-install
+      - run: npm ci
+      - run: npm install-clean
+      - run: npm install -g
+      - run: npm install -g typescript
+      - run: npm install typescript
+      - run: npm install ./packages/lib
+      - run: npm install ./pkg.tgz
+      - run: npm install "$PACKAGE_SPEC"
+      - run: npm install ${{ inputs.package }}
+      - run: npm install --package-lock-only
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm install
+      - run: yarn install
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: npm install
+      - run: git commit -am "Update lock file"
+  refresh:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: npm install
+      - uses: peter-evans/create-pull-request@v7
+```
+
+**Compliant**
+
+`tests/fixtures/rules/unfrozen-install.clean.yml`
+
+```yaml
+name: Unfrozen installs
+on: [push]
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: npm ci
+      - run: npm ci
+      - run: npm ci --omit=dev
+      - run: npm --prefix ./tools ci
+      - run: npm ci
+      - run: npm ci > install.log
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm i --frozen-lockfile --filter web
+      - run: npm ci
+      - run: npm install-clean
+      - run: npm install -g
+      - run: npm install -g typescript
+      - run: npm install typescript
+      - run: npm install ./packages/lib
+      - run: npm install ./pkg.tgz
+      - run: npm install "$PACKAGE_SPEC"
+      - run: npm install ${{ inputs.package }}
+      - run: npm install --package-lock-only
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm install
+      - run: yarn install
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: npm install
+      - run: git commit -am "Update lock file"
+  refresh:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: npm install
+      - uses: peter-evans/create-pull-request@v7
+```
+
 ## `unverified-remote-script`
 
 Downloaded scripts must not run before their integrity is checked.

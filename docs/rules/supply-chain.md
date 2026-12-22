@@ -1,7 +1,7 @@
 # Supply chain
 
 These rules follow the code a workflow pulls in before it runs: which package version, which downloaded script,
-which action, which commit, and which action repository. Five read one file, five ask the GitHub API, and one reads
+which action, which commit, and which action repository. Six read one file, five ask the GitHub API, and one reads
 the Dependabot config next to the workflows. None of them has a fix.
 
 ## `unpinned-package`
@@ -22,8 +22,9 @@ option or `name@version` / `name:version`. Download-and-run commands follow thei
 `uv tool install`; and `pipx run` through `--spec`. `go run` without `@version` is not reported, because it builds from
 the module that `go.sum` pins. A bare `npx eslint` may run the project's own locked binary, so `npx` is reported only
 with an explicit moving version such as `@latest` or `@9`; only the package operand counts, never the arguments passed
-to the tool. Local paths, URLs, archives, shell variables, and `${{ }}` operands are skipped, and `npm install` or
-`npm ci` with no package name lists nothing to check. At most one finding is reported per step
+to the tool. Local paths, URLs, archives, shell variables, and `${{ }}` operands are skipped, and
+`npm install` with no package name is checked by [`unfrozen-install`](#unfrozen-install); `npm ci` lists nothing.
+At most one finding is reported per step
 ([`src/rules/supply_chain.rs`](https://github.com/reset-ufc/crosgha/blob/master/src/rules/supply_chain.rs)).
 
 **Why it matters.** An install without a version takes whatever the registry serves at run time, so a compromised
@@ -91,6 +92,127 @@ jobs:
 `npm ci`, or `micromamba install --file` is already exact and is not reported. `--fix` does not rewrite it. To ignore a finding, see [ignoring findings](../configuration.md#ignoring-findings).
 
 All fixtures for this rule: [examples](../rule-examples.md#unpinned-package).
+
+## `unfrozen-install`
+
+Installs in run steps must fail on a lock file that does not match the manifest, not accept it.
+
+| Severity | Persona | Scope | Fix | Equivalent in |
+|---|---|---|---|---|
+| warning | pedantic | workflow | none | none |
+
+**What it reports.** It reads every `run` step and reports the first plain install whose manager accepts a lock file
+that does not match its manifest. A plain install names nothing to install: no package, path, tarball, or variable. It
+is not global (`-g`) and not update-only (`--package-lock-only`, `--lockfile-only`). The message names the frozen
+command that fails instead:
+
+- `npm install`, and the aliases that npm maps to `install` (`npm i`, `npm add`, `npm isntall`, and the others in [`cmd-list.js`](https://github.com/npm/cli/blob/a5fec08348add7e75fa2498e6a9efe608b20aa8b/lib/utils/cmd-list.js)). Frozen: `npm ci`.
+- `pnpm install --no-frozen-lockfile` and `pnpm i --no-frozen-lockfile`. Frozen: `pnpm install --frozen-lockfile`. Plain `pnpm install` is not reported, see below.
+- `bun install`, without `--frozen-lockfile` or `--production`. Frozen: `bun ci`.
+- `uv sync`, without `--locked` or `--frozen`, and not frozen by `UV_LOCKED` or `UV_FROZEN`. Frozen: `uv sync --locked`.
+- `pipenv install`, without `--deploy` or `--skip-lock`, and with no `-r`, `--requirements`, or package. Frozen: `pipenv install --deploy`.
+
+`--dry-run` and `--no-save` installs are reported too. They write no lock file, but they still accept a mismatched one.
+
+**What the sources say.** npm: "If dependencies in the package lock do not match those in `package.json`, `npm ci` will
+exit with an error, instead of updating the package lock"
+([`npm-ci.md`](https://github.com/npm/cli/blob/a5fec08348add7e75fa2498e6a9efe608b20aa8b/docs/lib/content/commands/npm-ci.md)).
+pnpm: "For CI: **true**, if a lockfile is present" is the default of `--frozen-lockfile`, and "To allow lockfile updates
+in CI, run `pnpm install --no-frozen-lockfile`"
+([`docs/cli/install.md`](https://github.com/pnpm/pnpm.io/blob/c5a55df1900e40db69d377efa85826c23915f2a7/docs/cli/install.md)).
+Bun: "Bun doesn't turn on `--frozen-lockfile` in CI by itself", and `bun ci` is "equivalent to `bun install
+--frozen-lockfile`"
+([`docs/pm/cli/install.mdx`](https://github.com/oven-sh/bun/blob/17e422faab768e31eebbcbdb6902a9cf4fbd71c2/docs/pm/cli/install.mdx),
+[`docs/guides/install/cicd.mdx`](https://github.com/oven-sh/bun/blob/17e422faab768e31eebbcbdb6902a9cf4fbd71c2/docs/guides/install/cicd.mdx)).
+uv: locking and syncing are automatic, and `--locked` makes an out-of-date lock file an error
+([`docs/concepts/projects/sync.md`](https://github.com/astral-sh/uv/blob/cf84444f465fa1ecef4506859e348a96eb4df7f7/docs/concepts/projects/sync.md)).
+Its `locked` and `frozen` arguments read `UV_LOCKED` and `UV_FROZEN`
+([`crates/uv-cli/src/lib.rs`](https://github.com/astral-sh/uv/blob/cf84444f465fa1ecef4506859e348a96eb4df7f7/crates/uv-cli/src/lib.rs)).
+pipenv: `--deploy` aborts "if Pipfile.lock is out-of-date", and `pipenv sync` installs "without ever attempting to
+re-lock" ([`docs/cli.md`](https://github.com/pypa/pipenv/blob/5e3485d7696f84ab3c302c95242ed7b977e77534/docs/cli.md),
+[`docs/commands.md`](https://github.com/pypa/pipenv/blob/5e3485d7696f84ab3c302c95242ed7b977e77534/docs/commands.md)).
+`PIPENV_SKIP_LOCK` is listed in
+[`docs/configuration.md`](https://github.com/pypa/pipenv/blob/5e3485d7696f84ab3c302c95242ed7b977e77534/docs/configuration.md).
+
+**Not reported.**
+
+- Plain `pnpm install`: pnpm freezes by default in CI when a lock file is present.
+- Plain `yarn install`: Yarn Berry sets `enableImmutableInstalls` to `isCI` ([`plugin-essentials/sources/index.ts`](https://github.com/yarnpkg/berry/blob/195744d1cae6ff97a12374f0d8c1694f6b7ef8a5/packages/plugin-essentials/sources/index.ts)). Yarn classic needs `--frozen-lockfile`, but the workflow does not show which Yarn runs, so no Yarn install is reported.
+- Frozen installs: `npm ci` and npm's `install-clean` alias; `bun ci`, `--frozen-lockfile`, and `--production`; `uv sync --locked` and `--frozen`; `pipenv sync`, `--deploy`, and `--skip-lock`.
+- Installs in a job that writes a lock file (see below).
+- `cargo build` and other build commands without `--locked`. This rule does not check them.
+
+**Jobs that write the lock file are skipped.** A job is skipped when a step runs `git commit` or `gh pr create`, uses
+`peter-evans/create-pull-request`, `stefanzweifel/git-auto-commit-action`, or `EndBug/add-and-commit` (matched by owner
+and name at any ref), or writes `UV_LOCKED`, `UV_FROZEN`, or `PIPENV_SKIP_LOCK` to `GITHUB_ENV`. The first kind commits
+the lock file that its own install wrote, so the install proves nothing about the file that was reviewed. The last kind
+sets the variable for the later steps. This is a choice: a job that commits something unrelated is skipped too, which is
+a missed case.
+
+**Environment.** `uv sync` and `pipenv install` read their frozen variable from the step, job, or workflow `env`, and
+the most specific one wins. A value counts as set unless clap reads it as false: an empty value, `n`, `no`, `f`,
+`false`, `off`, or `0`
+([`str_to_bool.rs`](https://github.com/clap-rs/clap/blob/275db34ea9ac56b0f07bba784ab77a535bb492cc/clap_builder/src/util/str_to_bool.rs)).
+An expression counts as set. The rule does not know pipenv's own parser, so its reading of `PIPENV_SKIP_LOCK` is an
+approximation. npm has no setting that freezes `npm install`
+([`lib/utils/config/definitions.js`](https://github.com/npm/cli/blob/a5fec08348add7e75fa2498e6a9efe608b20aa8b/lib/utils/config/definitions.js)).
+The rule does not read Bun's environment variables or `bunfig.toml`, so a Bun install is reported even when one of them
+freezes it.
+
+**What the rule cannot see.** It reads only the workflow file. It cannot tell whether the repository has a lock file, so
+a finding does not show that one exists. It cannot see inside a script that a step runs, such as `node updator.js`.
+
+**Why it matters.** A plain install accepts the lock file and changes it to match `package.json`, so the job builds
+dependencies that nobody reviewed. The frozen command fails instead. OWASP asks to enforce the lock file in the pipeline
+([CI/CD cheat
+sheet](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/CI_CD_Security_Cheat_Sheet.md?plain=1#L112)).
+
+**Example.**
+
+```yaml
+name: Build
+on:
+  push:
+    branches: [main]
+concurrency:
+  group: build-${{ github.ref }}
+permissions: {}
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Install dependencies
+        shell: bash
+        run: npm install
+```
+
+Compliant:
+
+```yaml
+name: Build
+on:
+  push:
+    branches: [main]
+concurrency:
+  group: build-${{ github.ref }}
+permissions: {}
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Install dependencies
+        shell: bash
+        run: npm ci
+```
+
+**How to fix.** Commit the lock file, then use the frozen command that the message names. The rule has no `--fix`. To
+ignore a finding, see [ignoring findings](../configuration.md#ignoring-findings).
+
+All fixtures for this rule: [examples](../rule-examples.md#unfrozen-install).
 
 ## `unverified-remote-script`
 

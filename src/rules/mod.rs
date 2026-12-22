@@ -205,6 +205,11 @@ const REGISTRY: &[(&Rule, Detect, Reads)] = &[
         Reads::Steps,
     ),
     (
+        &supply_chain::UNFROZEN_INSTALL,
+        supply_chain::unfrozen_install,
+        Reads::Steps,
+    ),
+    (
         &supply_chain::REMOTE_SCRIPT,
         supply_chain::remote_script,
         Reads::Steps,

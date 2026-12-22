@@ -1,0 +1,134 @@
+name: Unfrozen installs
+on: [push]
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: npm ci
+      - run: npm ci
+      - run: npm ci --omit=dev
+      - run: npm --prefix ./tools ci
+      - run: npm ci
+      - run: npm ci
+      - run: npm ci
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm i --frozen-lockfile --filter web
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm install
+      - run: yarn install
+      - run: npm ci
+      - run: npm install-clean
+      - run: npm install -g
+      - run: npm install -g typescript
+      - run: npm install typescript
+      - run: npm install ./packages/lib
+      - run: npm install ./pkg.tgz
+      - run: npm install "$PACKAGE_SPEC"
+      - run: npm install ${{ inputs.package }}
+      - run: npm install --package-lock-only
+  bun:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: bun ci
+      - run: bun ci
+      - run: bun install --frozen-lockfile
+      - run: bun install --production
+      - run: bun ci
+      - run: bun install react
+      - run: bun install -g cowsay
+      - run: bun install --lockfile-only
+  uv:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: uv sync --locked
+      - run: uv sync --python 3.12 --locked
+      - run: uv sync --locked
+      - run: uv sync --locked
+      - run: uv sync --frozen
+      - run: uv pip sync requirements.txt
+  pipenv:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: pipenv install --deploy
+      - run: pipenv install --deploy
+      - run: pipenv install --deploy
+      - run: pipenv install --skip-lock
+      - run: pipenv sync
+      - run: pipenv install requests
+      - run: pipenv install -r requirements.txt
+  env-unset-by-value:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      UV_LOCKED: "1"
+    steps:
+      - run: uv sync
+  env-set-in-job:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      UV_LOCKED: "1"
+    steps:
+      - run: uv sync
+  env-set-in-step:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: uv sync
+        env:
+          UV_FROZEN: "1"
+  env-no-override:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      UV_LOCKED: "1"
+    steps:
+      - run: uv sync --locked --no-frozen
+  env-expression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PIPENV_SKIP_LOCK: ${{ vars.SKIP_LOCK }}
+    steps:
+      - run: pipenv install
+  env-written-to-github-env:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: echo "UV_LOCKED=1" >> "${GITHUB_ENV}"
+      - run: uv sync
+  commits-with-git:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: npm install
+      - run: git commit -am "Update lock file"
+  opens-pull-request:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: npm install
+      - uses: peter-evans/create-pull-request@v7
+  commits-with-git-auto-commit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: npm install
+      - uses: stefanzweifel/git-auto-commit-action@v5
+  commits-with-add-and-commit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: npm install
+      - uses: EndBug/add-and-commit@v9
+  other-owner-same-name:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: npm ci
+      - uses: acme/git-auto-commit-action@v5

@@ -18,6 +18,19 @@ pub const UNPINNED_PACKAGE: Rule = Rule {
     relational: false,
 };
 
+// Frozen installs of npm, pnpm, Bun, uv, and pipenv, cited where `unfrozen_command` names them. zizmor's
+// audits do not cover them (`docs/audits.md` at cb7d0e4035c43ead75fef24cd84e40cf7c92422f).
+pub const UNFROZEN_INSTALL: Rule = Rule {
+    id: "unfrozen-install",
+    summary: "Installs must fail on a lock file that does not match the manifest, not accept it.",
+    tag: "unpinned-package",
+    severity: Severity::Warning,
+    persona: Persona::Pedantic,
+    equivalents: &[],
+    configurable: false,
+    relational: false,
+};
+
 // Poutine `unverified_script_exec` and Semgrep `curl-eval`: a downloaded script runs
 // before anything checks its integrity.
 pub const REMOTE_SCRIPT: Rule = Rule {
@@ -118,6 +131,222 @@ pub fn unpinned_package(workflow: &Workflow) -> Result<Vec<Finding>, String> {
     }
     Ok(findings)
 }
+
+pub fn unfrozen_install(workflow: &Workflow) -> Result<Vec<Finding>, String> {
+    let mut findings = Vec::new();
+    for job in common::jobs(workflow) {
+        let steps = common::steps(&job);
+        // A job that commits or sets a frozen variable for its later steps decides its lock file
+        // itself, so its installs are not reported.
+        if steps.iter().any(writes_lockfile) || sets_frozen_variable(&steps) {
+            continue;
+        }
+        for step in &steps {
+            let Some(script) = step.run() else { continue };
+            let commands = shell::commands(script);
+            let unfrozen = commands
+                .iter()
+                .filter_map(|command| shell::program(&command.words))
+                .find_map(|program| {
+                    let frozen_env = |name: &str| env_set(workflow, &job, step, name);
+                    let drift = unfrozen_command(&program, &frozen_env)?;
+                    Some((
+                        format!("{} {}", program.path, program.args.join(" ")),
+                        drift,
+                    ))
+                });
+            if let Some((invocation, drift)) = unfrozen {
+                findings.push(common::finding(
+                    workflow,
+                    &UNFROZEN_INSTALL,
+                    step.key("run"),
+                    step.location.clone(),
+                    format!(
+                        "`{invocation}` {}; `{}` fails instead",
+                        drift.what, drift.frozen
+                    ),
+                )?);
+            }
+        }
+    }
+    Ok(findings)
+}
+
+/// Steps that commit or open a pull request: a run command of `git commit` or `gh pr create`, or
+/// one of these actions, matched by owner and name.
+const COMMITTING_ACTIONS: &[&str] = &[
+    "peter-evans/create-pull-request",
+    "stefanzweifel/git-auto-commit-action",
+    "EndBug/add-and-commit",
+];
+
+fn writes_lockfile(step: &common::Step) -> bool {
+    let commits = step.run().is_some_and(|script| {
+        let commands = shell::commands(script);
+        commands
+            .iter()
+            .filter_map(|command| shell::program(&command.words))
+            .any(|program| {
+                matches!(shell::git_subcommand(&program), Some(("commit", _)))
+                    || (program.name == "gh" && matches!(program.args, ["pr", "create", ..]))
+            })
+    });
+    commits
+        || COMMITTING_ACTIONS
+            .iter()
+            .any(|action| step.uses_action(action))
+}
+
+/// Variables that make an install frozen, read by `uv sync` and pipenv.
+const FROZEN_VARIABLES: &[&str] = &["UV_LOCKED", "UV_FROZEN", "PIPENV_SKIP_LOCK"];
+
+/// Whether a run step writes a frozen variable to `GITHUB_ENV`, which sets it for the later steps.
+fn sets_frozen_variable(steps: &[common::Step]) -> bool {
+    steps.iter().filter_map(|step| step.run()).any(|script| {
+        script.lines().any(|line| {
+            line.contains("GITHUB_ENV") && FROZEN_VARIABLES.iter().any(|name| line.contains(name))
+        })
+    })
+}
+
+/// Whether the most specific `env` that names `name` (step, job, then workflow) sets it. A value
+/// counts as set unless clap reads it as false: the empty string, `n`, `no`, `f`, `false`, `off`,
+/// or `0` (`clap_builder/src/util/str_to_bool.rs` and `FalseyValueParser` at
+/// 275db34ea9ac56b0f07bba784ab77a535bb492cc). An expression counts as set, since it may be true.
+fn env_set(workflow: &Workflow, job: &common::Job, step: &common::Step, name: &str) -> bool {
+    let value = [step.value, job.value, &workflow.value]
+        .into_iter()
+        .find_map(|scope| scope.get("env")?.get(name));
+    let Some(value) = value else { return false };
+    let text = value
+        .as_str()
+        .map(str::to_owned)
+        .or_else(|| value.as_bool().map(|flag| flag.to_string()))
+        .or_else(|| value.as_i64().map(|number| number.to_string()))
+        .unwrap_or_default();
+    text.contains("${{")
+        || !matches!(
+            text.to_ascii_lowercase().as_str(),
+            "" | "n" | "no" | "f" | "false" | "off" | "0"
+        )
+}
+
+/// What a plain install does with a lock file that does not match its manifest, and the frozen
+/// command that fails on the same mismatch.
+struct Drift {
+    what: &'static str,
+    frozen: &'static str,
+}
+
+/// The drift of `program` when it is a plain install that does not freeze its lock file.
+fn unfrozen_command(program: &Program, env_set: &dyn Fn(&str) -> bool) -> Option<Drift> {
+    let spec = match program.name {
+        "npm" => &NPM,
+        "pnpm" => &PNPM,
+        "bun" | "uv" => &Spec::NONE,
+        "pipenv" => &PIPENV,
+        _ => return None,
+    };
+    let (leading, rest) = shell::leading_options(program.args, spec);
+    let (&subcommand, args) = rest.split_first()?;
+    let flags: Vec<Arg<'_>> = leading.into_iter().chain(shell::args(args, spec)).collect();
+    let short = |letter: char| {
+        flags
+            .iter()
+            .any(|arg| matches!(arg, Arg::Short(found, _) if *found == letter))
+    };
+    let long = |name: &str| {
+        flags
+            .iter()
+            .any(|arg| matches!(arg, Arg::Long(found, _) if *found == name))
+    };
+    // Global installs, update-only installs, and installs that name something are not plain.
+    if short('g') || long("global") || long("package-lock-only") || long("lockfile-only") {
+        return None;
+    }
+    // `uv sync` takes no package, so its values are options, not targets.
+    if program.name != "uv" && names_target(args, spec) {
+        return None;
+    }
+    match (program.name, subcommand) {
+        ("npm", subcommand) if NPM_INSTALL.contains(&subcommand) => Some(Drift {
+            what: "accepts a lock file that does not match `package.json`",
+            frozen: "npm ci",
+        }),
+        ("pnpm", "install" | "i") if long("no-frozen-lockfile") => Some(Drift {
+            what: "accepts a lock file that does not match `package.json`",
+            frozen: "pnpm install --frozen-lockfile",
+        }),
+        // Bun does not freeze on CI by itself; `--production` implies `--frozen-lockfile`
+        // (oven-sh/bun `docs/pm/cli/install.mdx` at 17e422faab768e31eebbcbdb6902a9cf4fbd71c2).
+        ("bun", "install") if !long("frozen-lockfile") && !long("production") => Some(Drift {
+            what: "accepts a `bun.lock` that does not match `package.json`",
+            frozen: "bun ci",
+        }),
+        // uv sync takes no package, and its `--locked` and `--frozen` read `UV_LOCKED` and
+        // `UV_FROZEN` unless the matching `--no-` flag turns them off.
+        ("uv", "sync")
+            if !(long("locked") || (!long("no-locked") && env_set("UV_LOCKED")))
+                && !(long("frozen") || (!long("no-frozen") && env_set("UV_FROZEN"))) =>
+        {
+            Some(Drift {
+                what: "accepts a `uv.lock` that is out of date",
+                frozen: "uv sync --locked",
+            })
+        }
+        // `-r` and `--requirements` import packages, so they name something to install.
+        ("pipenv", "install")
+            if !long("deploy")
+                && !long("skip-lock")
+                && !short('r')
+                && !long("requirements")
+                && !env_set("PIPENV_SKIP_LOCK") =>
+        {
+            Some(Drift {
+                what: "accepts a `Pipfile.lock` that is out of date",
+                frozen: "pipenv install --deploy",
+            })
+        }
+        _ => None,
+    }
+}
+
+/// Whether the arguments of an install name something to install: a package, path, tarball, or
+/// variable. A redirect (`>log`, `2>&1`, or a bare `>` whose target is the next word) names nothing.
+fn names_target(args: &[&str], spec: &Spec) -> bool {
+    let mut operands = shell::args(args, spec).filter_map(|arg| match arg {
+        Arg::Operand(word) => Some(word),
+        _ => None,
+    });
+    while let Some(word) = operands.next() {
+        match word.find(['<', '>']) {
+            None => return true,
+            Some(at)
+                if word[at..]
+                    .trim_start_matches(['<', '>', '&', '|'])
+                    .is_empty() =>
+            {
+                operands.next();
+            }
+            Some(_) => {}
+        }
+    }
+    false
+}
+
+/// The subcommands npm runs as `install`: npm/cli `lib/utils/cmd-list.js` at
+/// a5fec08348add7e75fa2498e6a9efe608b20aa8b. `install-clean` and `isntall-clean` map to `ci`,
+/// which is frozen, so they are not listed.
+const NPM_INSTALL: &[&str] = &[
+    "install", "i", "add", "in", "ins", "inst", "insta", "instal", "isnt", "isnta", "isntal",
+    "isntall",
+];
+
+/// pipenv's `install` options that take a value: `docs/cli.md` at 5e3485d7696f84ab3c302c95242ed7b977e77534.
+const PIPENV: Spec = Spec {
+    short: &['r'],
+    long: &["categories", "requirements", "extra-pip-args", "python"],
+};
 
 /// Options that take a value. npm: `workspaces/config/lib/definitions/definitions.js` and
 /// `bin/npx-cli.js` in npm/cli at cfd03796843cc9ae26c7034ab99bae6c002a4ba4; pnpm:
