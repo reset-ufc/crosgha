@@ -34,11 +34,12 @@ the same event; a filter list made only of `!` patterns; an unquoted filter patt
 tag; and an `env` value that reads another variable of its own map, such as `${{ env.A }}` in `B` next to `A`, unless an
 outer map also defines `A` or a script of the job writes to `GITHUB_ENV`. In an `action.yml`: an input ID that does not
 start with a letter or `_`, or holds anything but letters, digits, `-`, and `_`; a `$/` reference with an `@ref`; a
-`runs.image` that is neither a Dockerfile nor `docker://image`; a missing `name` or `description`; a `runs.using` that
-is missing or outside composite, docker, node12, node16, node20, and node24, or the key that runtime requires
-(`runs.steps` as a list for composite, `runs.image` for docker, `runs.main` for the node runtimes); a composite step
-with neither or both of `uses` and `run`; a key that a composite `run` or `uses` step cannot set; and a composite `run`
-step without `shell`.
+`runs.image` that is neither a Dockerfile nor `docker://image`; a `runs.pre` in an action that a scanned workflow or
+composite action calls with `uses: ./path` (the syntax page says `runs.pre` is not supported for local actions; an
+action that no scanned file calls is not reported); a missing `name` or `description`; a `runs.using` that is missing or
+outside composite, docker, node12, node16, node20, and node24, or the key that runtime requires (`runs.steps` as a list
+for composite, `runs.image` for docker, `runs.main` for the node runtimes); a composite step with neither or both of
+`uses` and `run`; a key that a composite `run` or `uses` step cannot set; and a composite `run` step without `shell`.
 
 **Why it matters.** GitHub rejects a workflow or action file that the syntax does not define, so the run never starts.
 The key sets come from the
