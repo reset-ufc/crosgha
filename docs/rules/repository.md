@@ -63,7 +63,7 @@ jobs:
         run: make test
 ```
 
-Run on the fixture repository with `--offline --persona auditor`:
+Run on the fixture repository with `--offline --persona auditor` (findings of the other rules are left out):
 
 ```text
 note[missing-security-tooling]: repository has no automated dependency updates (Dependabot or Renovate)
@@ -86,17 +86,15 @@ note[missing-security-tooling]: repository has no OpenSSF Scorecard workflow
   = at: repository
   = help: Repositories should have a SECURITY.md and code owners for their workflows, and run dependency updates, CodeQL, dependency review, and OpenSSF Scorecard.
 
-note[missing-security-tooling]: repository has no SECURITY.md (read .github, the root, and docs; the owner's .github repository was not read)
+note[missing-security-tooling]: repository has no SECURITY.md (looked in .github, the root, and docs; the owner's .github repository was not read)
  --> ./.github:1:1
   = at: repository
   = help: Repositories should have a SECURITY.md and code owners for their workflows, and run dependency updates, CodeQL, dependency review, and OpenSSF Scorecard.
 
-note[missing-security-tooling]: repository has no code owners for .github/workflows (read .github, the root, and docs)
+note[missing-security-tooling]: repository has no code owners for .github/workflows (looked in .github, the root, and docs)
  --> ./.github:1:1
   = at: repository
   = help: Repositories should have a SECURITY.md and code owners for their workflows, and run dependency updates, CodeQL, dependency review, and OpenSSF Scorecard.
-
-Checked 1 workflow file: 6 findings (6 notes).
 ```
 
 Every finding points at the repository as a whole, so the location is the `.github` directory, at line 1. The sample is
@@ -133,11 +131,11 @@ Repository Actions settings must not grant write tokens or pull request approval
 |---|---|---|---|---|
 | warning | pedantic | repository | none | none |
 
-**What it reports.** It reads `/repos/{owner}/{repo}/actions/permissions/workflow`, the [default workflow
-permissions](https://docs.github.com/en/rest/actions/permissions#get-default-workflow-permissions-for-a-repository) of
-the repository, and reports each of two settings: `default_workflow_permissions` equal to `write`, and
-`can_approve_pull_request_reviews` equal to `true`. Both findings target the repository itself. It reads one set of
-settings per scan, so it says nothing about the organization's own settings.
+**What it reports.** It reads `/repos/{owner}/{repo}/actions/permissions/workflow`, the
+[default workflow permissions](https://docs.github.com/en/rest/actions/permissions#get-default-workflow-permissions-for-a-repository)
+of the repository, and reports each of two settings: `default_workflow_permissions` equal to `write`, and
+`can_approve_pull_request_reviews` equal to `true`. Both findings target the repository itself. It reads
+one set of settings per scan, so it says nothing about the organization's own settings.
 
 **Why it matters.** A `write` default gives every job of every workflow that declares no `permissions` write access to
 the repository. `can_approve_pull_request_reviews` lets `GITHUB_TOKEN` approve pull requests, so a workflow can satisfy
@@ -185,13 +183,13 @@ An action that an onboarded workflow uses must be listed in the workflow depende
 
 **What it reports.** Each step of a workflow that `.github/workflows/actions.lock` lists under `workflows`, when the
 step's action is not in that workflow's list. The message names the action as the lockfile keys it, for example
-`actions/setup-node@v4`. A sub-path action such as `actions/cache/save@v4.2.0` is checked as `actions/cache@v4.2.0`, the
-key the lockfile uses. A workflow that the lockfile does not list is not onboarded, so nothing in it is checked. The
-rule does not report a reusable workflow call, a `./` or `$/` action, a `docker://` image, or an expression, because the
-lockfile does not list them. It does not follow the actions that a local action uses. A lockfile that cannot be read, or
-that has no `version`, gives one finding, and no step is reported from it. The rule does not check the `version` value
-or the `dependencies` entries; [`impostor-commit`](supply-chain.md#impostor-commit) checks their commits. Disable it
-with `rules.unlocked-action.disable` ([configuration](../configuration.md#config-file)).
+`actions/setup-node@v4`. A sub-path action such as `actions/cache/save@v4.2.0`
+is checked as `actions/cache@v4.2.0`, the key the lockfile uses. A workflow that the lockfile does not list is not
+onboarded, so nothing in it is checked. The rule does not report a reusable workflow call, a `./` or `$/` action, a
+`docker://` image, or an expression, because the lockfile does not list them. It does not follow the actions that a
+local action uses. A lockfile that cannot be read, or that has no `version`, gives one finding, and no step is reported
+from it. The rule does not check the `version` value or the `dependencies` entries; [`impostor-commit`](supply-chain.md#impostor-commit)
+checks their commits. Disable it with `rules.unlocked-action.disable` ([configuration](../configuration.md#config-file)).
 
 **Why it matters.** GitHub's documentation says: "Every action dependency the workflow uses must be present in the
 lockfile." ([workflow-dependency-lockfiles.md:30](https://github.com/github/docs/blob/44f009da482ef1470b37ffea456821014d892a1f/content/actions/concepts/security/workflow-dependency-lockfiles.md#L30))
@@ -330,15 +328,15 @@ Workflows chained by `workflow_run` should stay within three levels, or the deep
 |---|---|---|---|---|
 | warning | regular | repository | none | none |
 
-**What it reports.** The first workflow of a chain that GitHub never starts, the one at level four, on its
-`workflow_run` trigger. The message names the chain by workflow name, for example `Build -> Test -> Package -> Publish
--> Notify`. The initial workflow, which another trigger starts, is level zero. A workflow listed in
-`workflow_run.workflows` is matched by its exact `name`, or, when it has no `name`, by its path under
-`.github/workflows`, the name GitHub displays for it. Every workflow with the name is a parent. A workflow that several
-others name runs when any one of them completes, so it is reported only when every chain to it is too long. A cycle ends
-the walk, so it cannot make a workflow deeper. The rule reports nothing when a workflow file cannot be read or parsed,
-because that file could be a parent of others. Names are not patterns, since GitHub documents none for `workflows`.
-Disable it with `rules.workflow-run-chain.disable` ([configuration](../configuration.md#config-file)).
+**What it reports.** The first workflow of a chain that GitHub never starts, the one at level four, on its `workflow_run`
+trigger. The message names the chain by workflow name, for example `Build -> Test -> Package -> Publish -> Notify`. The
+initial workflow, which another trigger starts, is level zero. A workflow listed in `workflow_run.workflows` is matched by
+its exact `name`, or, when it has no `name`, by its path under `.github/workflows`, the name GitHub displays for it. Every
+workflow with the name is a parent. A workflow that several others name runs when any one of them completes, so it is
+reported only when every chain to it is too long. A cycle ends the walk, so it cannot make a workflow deeper. The rule
+reports nothing when a workflow file cannot be read or parsed, because that file could be a parent of others. Names are
+not patterns, since GitHub documents none for `workflows`. Disable it with `rules.workflow-run-chain.disable`
+([configuration](../configuration.md#config-file)).
 
 **Why it matters.** GitHub's documentation says: "You can't use `workflow_run` to chain together more than three levels of
 workflows. For example, if you attempt to trigger five workflows (named `B` to `F`) to run sequentially after an initial

@@ -49,13 +49,13 @@ fn missing_release_cooldown_and_missing_security_tooling_check_the_repository() 
     }
     assert!(
         tooling.iter().any(|(header, _)| header.contains(
-            "SECURITY.md (read .github, the root, and docs; the owner's .github repository was not read)"
+            "SECURITY.md (looked in .github, the root, and docs; the owner's .github repository was not read)"
         )),
         "{insecure}"
     );
     assert!(
         tooling.iter().any(|(header, _)| header
-            .contains("code owners for .github/workflows (read .github, the root, and docs)")),
+            .contains("code owners for .github/workflows (looked in .github, the root, and docs)")),
         "{insecure}"
     );
 
@@ -287,7 +287,7 @@ fn security_policy_gap_follows_the_owner_answer() {
     let remote = remote_findings(&api);
     assert!(
         remote.findings.iter().any(|finding| finding.4.contains(
-            "SECURITY.md (read .github, the root, and docs, and the owner's .github repository)"
+            "SECURITY.md (looked in .github, the root, and docs, and the owner's .github repository)"
         )),
         "{remote:#?}"
     );

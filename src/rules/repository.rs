@@ -347,8 +347,8 @@ fn gap(tree: &dyn Tree, what: String) -> Located {
 /// is its first place, https://github.com/github/docs/blob/c31498743de93403add24bf4f5ffcfe7812433c4/content/communities/setting-up-your-project-for-healthy-contributions/creating-a-default-community-health-file.md#L27-L31
 const HEALTH_DIRS: [&str; 3] = [".github", "", "docs"];
 
-/// What the docs of both files name the places that were read, for the messages.
-const READ: &str = "read .github, the root, and docs";
+/// The places of `HEALTH_DIRS`, for the messages.
+const LOOKED: &str = "looked in .github, the root, and docs";
 
 /// Reads a repository's SECURITY.md from `HEALTH_DIRS`. Its owner's `.github` repository supplies one when
 /// the repository has none, https://github.com/github/docs/blob/c31498743de93403add24bf4f5ffcfe7812433c4/content/communities/setting-up-your-project-for-healthy-contributions/creating-a-default-community-health-file.md#L21
@@ -369,13 +369,13 @@ fn security_policy(
         .map(|(owner, _)| owner);
     let (Some(github), Some(owner)) = (github, owner) else {
         return Ok(Some(format!(
-            "SECURITY.md ({READ}; the owner's .github repository was not read)"
+            "SECURITY.md ({LOOKED}; the owner's .github repository was not read)"
         )));
     };
     match default_policy(github, owner) {
         Ok(true) => Ok(None),
         Ok(false) => Ok(Some(format!(
-            "SECURITY.md ({READ}, and the owner's .github repository)"
+            "SECURITY.md ({LOOKED}, and the owner's .github repository)"
         ))),
         Err(_) => Ok(None),
     }
@@ -444,7 +444,7 @@ fn code_owners(tree: &dyn Tree) -> Result<Option<String>, String> {
     if workflows.is_empty() {
         return Ok(None);
     }
-    let gap = format!("code owners for .github/workflows ({READ})");
+    let gap = format!("code owners for .github/workflows ({LOOKED})");
     let Some(path) = health_file(tree, "CODEOWNERS")? else {
         return Ok(Some(gap));
     };
@@ -574,23 +574,33 @@ fn match_segments(pattern: &[&str], path: &[&str]) -> bool {
 }
 
 /// Matches one name against a glob of `*` (any run of characters) and `?` (one character). The rest of
-/// gitignore's syntax is out of scope: a pattern that needs it is rejected by `parse_code_owners`.
+/// gitignore's syntax is out of scope: a pattern that needs it is rejected by `parse_code_owners`. It goes
+/// back only to the last `*`, so a hostile pattern with many of them stays cheap.
 fn match_segment(pattern: &str, name: &str) -> bool {
-    fn matches(pattern: &[char], name: &[char]) -> bool {
-        match pattern.split_first() {
-            None => name.is_empty(),
-            Some(('*', rest)) => (0..=name.len()).any(|skip| matches(rest, &name[skip..])),
-            Some(('?', rest)) => name
-                .split_first()
-                .is_some_and(|(_, tail)| matches(rest, tail)),
-            Some((&literal, rest)) => name
-                .split_first()
-                .is_some_and(|(&first, tail)| first == literal && matches(rest, tail)),
-        }
-    }
     let pattern: Vec<char> = pattern.chars().collect();
     let name: Vec<char> = name.chars().collect();
-    matches(&pattern, &name)
+    let (mut at, mut read) = (0, 0);
+    let mut star = None;
+    while read < name.len() {
+        match pattern.get(at) {
+            Some('*') => {
+                star = Some((at + 1, read));
+                at += 1;
+            }
+            Some(&expected) if expected == '?' || expected == name[read] => {
+                at += 1;
+                read += 1;
+            }
+            _ => {
+                let Some((after, taken)) = star else {
+                    return false;
+                };
+                star = Some((after, taken + 1));
+                (at, read) = (after, taken + 1);
+            }
+        }
+    }
+    pattern[at..].iter().all(|&rest| rest == '*')
 }
 
 /// The pins each onboarded workflow lists in the lockfile, keyed by its repo-relative path. A workflow

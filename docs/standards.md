@@ -4,8 +4,8 @@ Which recommendation of a published standard each rule checks. Read it to see wh
 does not. GitHub's own documentation is mapped in [What GitHub's documentation asks](github-guidance.md).
 
 Only recommendations that a workflow, an action, or a file of the repository can show are listed. The standards also
-cover people, processes, and platform settings, which crosgha cannot see. Of the 96 rows below, 4 are covered, 61 are
-covered partly (the text in parentheses is the limit), and 31 are not checked. Links open the line of the standard at
+cover people, processes, and platform settings, which crosgha cannot see. Of the 96 rows below, 13 are covered, 71 are
+covered partly (the text in parentheses is the limit), and 12 are not checked. Links open the line of the standard at
 the version read on 3 December 2026; CIS controls are cited by number.
 
 Covered means that a rule looks for what the standard asks. A rule recognizes the forms described under its
