@@ -68,7 +68,7 @@ pub fn inspect_files(
     apply_fixes: bool,
     settings: &Settings,
 ) -> Vec<Result<Inspection, String>> {
-    parallel_map(paths, |path| {
+    let inspect_file = |path: &PathBuf| {
         let file = path
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
@@ -78,16 +78,40 @@ pub fn inspect_files(
         filesystem::read(path)
             .map_err(|error| format!("cannot read {}: {error}", kind.noun()))
             .and_then(|source| inspect(source, kind, apply_fixes, settings, &file))
-    })
+    };
+    // Online rules wait for the GitHub API, so there every core helps.
+    if settings.github.is_some() {
+        parallel_map(paths, inspect_file)
+    } else {
+        compute_map(paths, inspect_file)
+    }
 }
 
 /// Maps `items` on every available core. Results keep the order of `items`, so reports stay
 /// deterministic.
 pub fn parallel_map<T: Sync, R: Send>(items: &[T], map: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    map_with(cores(), items, map)
+}
+
+/// `parallel_map` for work that waits for no network, on one core in a musl build. The threads of a
+/// musl build share one allocator lock, and parsing allocates all the time: v0.27.0 took about 2 s
+/// for 892 workflows on one core and 11 to 14 s on 12 cores.
+pub fn compute_map<T: Sync, R: Send>(items: &[T], map: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let workers = if cfg!(target_env = "musl") {
+        1
+    } else {
+        cores()
+    };
+    map_with(workers, items, map)
+}
+
+fn cores() -> usize {
+    thread::available_parallelism().map_or(1, NonZero::get)
+}
+
+fn map_with<T: Sync, R: Send>(workers: usize, items: &[T], map: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let next = AtomicUsize::new(0);
-    let workers = thread::available_parallelism()
-        .map_or(1, NonZero::get)
-        .min(items.len());
+    let workers = workers.min(items.len());
     let mut done: Vec<(usize, R)> = thread::scope(|scope| {
         let workers: Vec<_> = (0..workers)
             .map(|_| {
