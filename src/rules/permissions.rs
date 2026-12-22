@@ -361,34 +361,9 @@ fn is_named_secret(text: &str) -> bool {
 /// Whether the value of a `${{ }}` body can be a secret: a bare `secrets.NAME` or `secrets['NAME']`,
 /// with `||` fallbacks after it. A comparison or `&&` yields a boolean or another string instead.
 fn is_secret_value(expression: &str) -> bool {
-    let first = expression.split("||").next().unwrap_or_default().trim();
-    let bytes = first.as_bytes();
-    if bytes.len() < 7 || !bytes[..7].eq_ignore_ascii_case(b"secrets") {
-        return false;
-    }
-    let rest = first[7..].trim_start();
-    let valid = |name: &str| {
-        !name.is_empty()
-            && name
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-    };
-    if let Some(name) = rest.strip_prefix('.') {
-        valid(name)
-    } else if let Some(inner) = rest
-        .strip_prefix('[')
-        .and_then(|inner| inner.strip_suffix(']'))
-    {
-        let inner = inner.trim();
-        ["'", "\""].iter().any(|quote| {
-            inner
-                .strip_prefix(quote)
-                .and_then(|name| name.strip_suffix(quote))
-                .is_some_and(valid)
-        })
-    } else {
-        false
-    }
+    expression::fallbacks(expression)
+        .first()
+        .is_some_and(|first| expression::bare_read(first, "secrets").is_some())
 }
 
 /// The names in the `$NAME` and `${NAME}` references of `word`; `\$` is not one.

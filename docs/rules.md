@@ -15,6 +15,7 @@ fixtures.
 | `unverified-remote-script` | `unverified-remote-script` | warning | regular | workflow | steps |  |  | [examples](rule-examples.md#unverified-remote-script) |
 | `typosquatted-action` | `typosquatting/impostor-commit` | error | regular | workflow | steps | zizmor: `typosquat-uses` |  | [examples](rule-examples.md#typosquatted-action) |
 | `script-injection` | `script-injection` | error | regular | workflow | steps | zizmor: `template-injection`; actionlint: `expression`; ghlint: `ShellScriptInjection`, `JSScriptInjection` |  | [examples](rule-examples.md#script-injection) |
+| `workflow-input-injection` | `script-injection` | warning | pedantic | workflow |  |  |  | [examples](rule-examples.md#workflow-input-injection) |
 | `github-env-injection` | `github-env-injection` | error | regular | workflow | steps | zizmor: `github-env` |  | [examples](rule-examples.md#github-env-injection) |
 | `llm-prompt-injection` | `llm-prompt-injection` | error | regular | workflow | steps |  |  | [examples](rule-examples.md#llm-prompt-injection) |
 | `pwn-request` | `pwn-request` | error | regular | workflow |  |  |  | [examples](rule-examples.md#pwn-request) |

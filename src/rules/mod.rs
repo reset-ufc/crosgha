@@ -219,6 +219,11 @@ const REGISTRY: &[(&Rule, Detect, Reads)] = &[
         injection::script_injection,
         Reads::Steps,
     ),
+    (
+        &injection::WORKFLOW_INPUT_INJECTION,
+        injection::workflow_input_injection,
+        Reads::Workflow,
+    ),
     (&env_injection::RULE, env_injection::detect, Reads::Steps),
     (
         &injection::PROMPT_INJECTION,

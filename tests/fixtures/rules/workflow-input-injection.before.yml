@@ -1,0 +1,57 @@
+name: Workflow inputs
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        type: string
+        required: true
+      dry_run:
+        type: boolean
+      retries:
+        type: number
+      level:
+        type: choice
+        options: [info, debug]
+      target:
+        type: environment
+      note: {}
+      mode:
+        type: string
+  workflow_call:
+    inputs:
+      label:
+        type: string
+      mode:
+        type: boolean
+permissions: {}
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: echo "${{ inputs.version }}" # expect: workflow-input-injection
+      - run: echo "${{ inputs.label }}" # expect: workflow-input-injection
+      - run: echo "${{ INPUTS.Version }}" # expect: workflow-input-injection
+      - run: echo "${{ inputs['version'] }}" # expect: workflow-input-injection
+      - run: echo "${{ github.event.inputs.version }}" # expect: workflow-input-injection
+      - run: echo "${{ inputs.version || 'latest' }}" # expect: workflow-input-injection
+      - uses: actions/github-script@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          script: | # expect: workflow-input-injection
+            console.log("${{ inputs.version }}")
+      # Boolean, number, choice, and environment inputs are not reported, nor are undeclared inputs,
+      # inputs without a type, or an input whose declarations disagree (`mode`).
+      - run: echo "${{ inputs.dry_run }} ${{ inputs.retries }} ${{ inputs.level }} ${{ inputs.target }}"
+      - run: echo "${{ inputs.note }} ${{ inputs.undeclared }} ${{ inputs.mode }}"
+      # A comparison, `!`, `&&`, or a call yields a boolean or another value, so the input does not reach the script.
+      - run: echo "${{ inputs.version == 'x' && 'a' || 'b' }} ${{ inputs.version != '' }}"
+      - run: echo "${{ !inputs.version }} ${{ contains(inputs.version, 'x') }}"
+      - run: echo "${{ inputs.version && 'a' || 'b' }}"
+      # script-injection reports a title read through `github.event.inputs`, so this rule does not repeat it.
+      - run: echo "${{ github.event.inputs.title }}"
+      - uses: example/action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          title: ${{ inputs.version }}
+      - env:
+          VERSION: ${{ inputs.version }}
+        run: echo "$VERSION"
