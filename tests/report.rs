@@ -491,6 +491,22 @@ const REPOSITORY_EXAMPLES: &[(&str, &[&str], &[&str])] = &[
             "repos/hardened/.github/workflows/security.yml",
         ],
     ),
+    (
+        "workflow-run-chain",
+        &[
+            "repos/workflow-run-chain/.github/workflows/01-build.yml",
+            "repos/workflow-run-chain/.github/workflows/02-test.yml",
+            "repos/workflow-run-chain/.github/workflows/03-package.yml",
+            "repos/workflow-run-chain/.github/workflows/04-publish.yml",
+            "repos/workflow-run-chain/.github/workflows/05-notify.yml",
+        ],
+        &[
+            "repos/workflow-run-chain/.github/workflows/07-lint.yml",
+            "repos/workflow-run-chain/.github/workflows/08-scan.yml",
+            "repos/workflow-run-chain/.github/workflows/09-report.yml",
+            "repos/workflow-run-chain/.github/workflows/10-upload.yml",
+        ],
+    ),
 ];
 
 /// `docs/rule-examples.md`: each rule's fixtures, verbatim, so the examples cannot drift from what

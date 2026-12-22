@@ -62,3 +62,4 @@ fixtures.
 | `missing-release-cooldown` | `missing-release-cooldown` | note | pedantic | repository |  | zizmor: `dependabot-cooldown` | yes | [examples](rule-examples.md#missing-release-cooldown) |
 | `missing-security-tooling` | `missing-security-tooling` | note | auditor | repository |  |  |  | [examples](rule-examples.md#missing-security-tooling) |
 | `repo-org-settings` | `repo-org-settings` | warning | pedantic | repository |  |  |  | [examples](rule-examples.md#repo-org-settings) |
+| `workflow-run-chain` | `syntax/schema-validity` | warning | regular | repository |  |  |  | [examples](rule-examples.md#workflow-run-chain) |

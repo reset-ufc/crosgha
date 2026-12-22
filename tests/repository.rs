@@ -642,3 +642,53 @@ fn a_remote_file_that_cannot_be_read_fails_only_that_file() {
     assert_eq!(output.status.code(), Some(2), "{stderr}");
     assert!(stderr.contains("rate limit"), "{stderr}");
 }
+
+/// Of the chains in the fixture, only the one that reaches a fourth level is reported, on that workflow. The
+/// others run: one at the limit, a shared name reached by a root, and a loop that a root feeds.
+#[test]
+fn workflow_run_chains_report_only_the_workflow_at_the_fourth_level() {
+    let output = bin()
+        .args([
+            "--persona",
+            "auditor",
+            "--offline",
+            "--fail-on",
+            "none",
+            "--format",
+            "json",
+        ])
+        .arg(fixture("repos/workflow-run-chain"))
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let mut chains: Vec<(String, String)> = report["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|finding| finding["rule"] == "workflow-run-chain")
+        .map(|finding| {
+            (
+                finding["path"].as_str().unwrap().to_owned(),
+                finding["message"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    chains.sort();
+    let expected = [
+        (
+            "05-notify.yml",
+            "never runs: workflow_run chain Build -> Test -> Package -> Publish -> Notify is deeper than the 3 levels GitHub runs",
+        ),
+        (
+            "23-prune.yml",
+            "never runs: workflow_run chain .github/workflows/19-unnamed.yml -> Mirror -> Sync -> Archive -> Prune is deeper than the 3 levels GitHub runs",
+        ),
+    ];
+    assert_eq!(chains.len(), expected.len(), "{chains:?}");
+    for ((path, message), (file, text)) in chains.iter().zip(expected) {
+        assert!(path.ends_with(file), "{path}");
+        assert_eq!(message, text);
+    }
+}

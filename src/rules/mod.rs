@@ -160,7 +160,7 @@ pub enum ChangeKind {
 }
 
 pub use common::{Call, calls, local_actions};
-pub use repository::{Located, Place};
+pub use repository::{Located, Place, RunNode, RunNodes, run_node as workflow_run_node};
 pub use reusable::local_calls as local_reusable_calls;
 
 /// The rule's `rules.<id>.config` block, if the config has one.
@@ -452,6 +452,7 @@ pub fn all() -> impl Iterator<Item = (&'static Rule, &'static str)> {
         .chain(ONLINE.iter().map(|(rule, ..)| (*rule, "online")))
         .chain(REPOSITORY.iter().map(|(rule, _)| (*rule, "repository")))
         .chain([(&online::SETTINGS, "repository")])
+        .chain([(&repository::WORKFLOW_RUN_CHAIN, "repository")])
         .filter(move |(rule, _)| {
             let new = !seen.contains(&rule.id);
             seen.push(rule.id);
@@ -523,8 +524,13 @@ pub fn detect_settings(
     }
 }
 
-/// Repository-level rules for `tree`, a repository with a `.github` directory.
-pub fn detect_repository(tree: &dyn Tree, settings: &Settings) -> Result<Vec<Located>, String> {
+/// Repository-level rules for `tree`, a repository with a `.github` directory. `runs` holds the chain
+/// facts of the workflows the scan parsed.
+pub fn detect_repository(
+    tree: &dyn Tree,
+    settings: &Settings,
+    runs: &RunNodes,
+) -> Result<Vec<Located>, String> {
     let mut found = Vec::new();
     for (rule, detect) in REPOSITORY {
         if enabled(rule, settings) {
@@ -534,6 +540,13 @@ pub fn detect_repository(tree: &dyn Tree, settings: &Settings) -> Result<Vec<Loc
                 settings.config.options(rule),
             )?);
         }
+    }
+    if enabled(&repository::WORKFLOW_RUN_CHAIN, settings) {
+        found.extend(repository::workflow_run_chains(
+            tree,
+            runs,
+            settings.ignores,
+        )?);
     }
     Ok(finish_located(found, settings))
 }
