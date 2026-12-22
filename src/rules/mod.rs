@@ -624,6 +624,32 @@ pub fn detect_all(
     Ok(findings)
 }
 
+/// The findings of an action that some scanned file calls with `uses: ./path`, which only the whole
+/// scan knows, so they are added after it. They pass the same filters as `detect_all`.
+pub fn called_action(
+    action: &Workflow,
+    settings: &Settings,
+    file: &str,
+) -> Result<Vec<Finding>, String> {
+    let mut findings = Vec::new();
+    if enabled(&correctness::SCHEMA, settings) {
+        for (route, location, message) in action_metadata::called_problems(action) {
+            findings.push(common::finding(
+                action,
+                &correctness::SCHEMA,
+                route,
+                location,
+                message,
+            )?);
+        }
+    }
+    if settings.ignores {
+        findings.retain(|finding| !ignored(action, finding));
+    }
+    finish(&mut findings, settings, file);
+    Ok(findings)
+}
+
 fn finish_located(found: Vec<Located>, settings: &Settings) -> Vec<Located> {
     found
         .into_iter()

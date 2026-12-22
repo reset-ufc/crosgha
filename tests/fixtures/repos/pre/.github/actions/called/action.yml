@@ -1,0 +1,6 @@
+name: Called
+description: Node action that a workflow calls with `uses: ./`.
+runs:
+  using: node24
+  pre: setup.js
+  main: index.js

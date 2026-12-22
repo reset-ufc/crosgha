@@ -119,6 +119,45 @@ fn retired_runtime_flags_local_actions_of_the_repository() {
 }
 
 #[test]
+fn pre_is_reported_only_for_local_actions_that_a_scanned_file_calls() {
+    let pre_findings = |args: &[PathBuf]| {
+        let output = bin()
+            .args(["--offline", "--fail-on", "none"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let mut found: Vec<String> = diagnostics(&stdout, "schema-validity")
+            .into_iter()
+            .filter(|(header, _)| header.contains("`runs.pre`"))
+            .map(|(_, at)| {
+                let location = at.split("repos/pre/").nth(1).unwrap();
+                location.rsplit_once(':').unwrap().0.to_owned()
+            })
+            .collect();
+        found.sort();
+        found
+    };
+    // The root action (`uses: ./`), a workflow's action, and one a composite action calls. The
+    // Docker action's `pre-entrypoint` and the published action that no file calls pass.
+    let expected = [
+        ".github/actions/called/action.yml:5",
+        ".github/actions/nested/action.yml:5",
+        "action.yml:5",
+    ];
+    let workflows = fixture("repos/pre/.github/workflows");
+    assert_eq!(pre_findings(std::slice::from_ref(&workflows)), expected);
+    // An action given as an input and also called is reported once, not once per way it is reached.
+    let given = fixture("repos/pre/.github/actions/called/action.yml");
+    assert_eq!(pre_findings(&[workflows, given]), expected);
+}
+
+#[test]
 fn github_com_only_rules_are_skipped_for_another_host() {
     let scan = |host: &str, path: PathBuf| -> Vec<String> {
         let output = bin()

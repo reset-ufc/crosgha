@@ -1,0 +1,6 @@
+name: Nested
+description: Node action that only a composite action calls.
+runs:
+  using: node24
+  pre: setup.js
+  main: index.js

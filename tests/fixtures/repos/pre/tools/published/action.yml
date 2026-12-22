@@ -1,0 +1,6 @@
+name: Published
+description: Node action this repository publishes; no scanned file calls it.
+runs:
+  using: node24
+  pre: setup.js
+  main: index.js

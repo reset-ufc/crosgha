@@ -1,4 +1,5 @@
-//! Input IDs, `$/` references, and `runs.image` of an action file, reported by `schema-validity`.
+//! Input IDs, `$/` references, `runs.image`, and `runs.pre` of a called action, reported by
+//! `schema-validity`.
 
 use yaml_serde::Value;
 use yamlpath::Route;
@@ -37,6 +38,27 @@ pub fn problems(action: &Workflow) -> Vec<(Route<'static>, String, String)> {
         ));
     }
     problems
+}
+
+/// The `runs.pre` of an action that a scanned file calls with `uses: ./path`. The metadata syntax
+/// page says "`runs.pre` is not supported for local actions" under its JavaScript runtime section
+/// (https://docs.github.com/en/actions/reference/workflows-and-actions/metadata-syntax#runspre).
+/// Its Docker `pre-entrypoint` has no such note, so it is not reported. An action that no scanned
+/// file calls may still publish `pre` for other repositories, so only the caller decides.
+pub fn called_problems(action: &Workflow) -> Vec<(Route<'static>, String, String)> {
+    if action
+        .value
+        .get("runs")
+        .and_then(|runs| runs.get("pre"))
+        .is_none()
+    {
+        return Vec::new();
+    }
+    vec![(
+        Route::default().with_key("runs").with_key("pre"),
+        "action".to_owned(),
+        "`runs.pre` is not supported for local actions".to_owned(),
+    )]
 }
 
 /// An input ID starts with a letter or `_` and holds only alphanumeric characters, `-`, or `_`
