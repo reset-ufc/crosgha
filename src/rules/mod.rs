@@ -221,6 +221,11 @@ const REGISTRY: &[(&Rule, Detect, Reads)] = &[
         supply_chain::typosquatting,
         Reads::Steps,
     ),
+    (
+        &supply_chain::UNSIGNED_RELEASE,
+        supply_chain::unsigned_release,
+        Reads::Workflow,
+    ),
     // Injection and privileged triggers
     (
         &injection::SCRIPT_INJECTION,

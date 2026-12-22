@@ -15,6 +15,7 @@ fixtures.
 | `unfrozen-install` | `unpinned-package` | warning | pedantic | workflow | steps |  |  | [examples](rule-examples.md#unfrozen-install) |
 | `unverified-remote-script` | `unverified-remote-script` | warning | regular | workflow | steps |  |  | [examples](rule-examples.md#unverified-remote-script) |
 | `typosquatted-action` | `typosquatting/impostor-commit` | error | regular | workflow | steps | zizmor: `typosquat-uses` |  | [examples](rule-examples.md#typosquatted-action) |
+| `unsigned-release` | `artifact-poisoning` | warning | auditor | workflow |  |  |  | [examples](rule-examples.md#unsigned-release) |
 | `script-injection` | `script-injection` | error | regular | workflow | steps | zizmor: `template-injection`; actionlint: `expression`; ghlint: `ShellScriptInjection`, `JSScriptInjection` |  | [examples](rule-examples.md#script-injection) |
 | `workflow-input-injection` | `script-injection` | warning | pedantic | workflow |  |  |  | [examples](rule-examples.md#workflow-input-injection) |
 | `github-env-injection` | `github-env-injection` | error | regular | workflow | steps | zizmor: `github-env` |  | [examples](rule-examples.md#github-env-injection) |

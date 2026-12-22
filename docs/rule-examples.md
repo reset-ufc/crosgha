@@ -699,6 +699,258 @@ jobs:
     uses: docker/workflows/.github/workflows/build.yml@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 ```
 
+## `unsigned-release`
+
+Release assets uploaded by a workflow need a signature or an attestation in the same workflow.
+
+**Non-compliant**
+
+`tests/fixtures/rules/unsigned-release.before.yml`
+
+```yaml
+name: Unsigned releases
+on:
+  push:
+    tags: ["v*"]
+permissions: {}
+jobs:
+  softprops-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4 # expect: unsigned-release
+        with:
+          files: dist/*
+          fail_on_unmatched_files: true
+  ncipollo-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: ncipollo/release-action@4197432cf2a5d841d2b2bd8b3dff50ec1284542b # expect: unsigned-release
+        with:
+          artifacts: "dist/*.tar.gz,dist/*.zip"
+  gh-upload:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: gh release upload "${GITHUB_REF_NAME}" dist/* --repo "${GITHUB_REPOSITORY}" # expect: unsigned-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+  gh-create:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: gh release create "${GITHUB_REF_NAME}" dist/*.tar.gz --verify-tag # expect: unsigned-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+  files-from-output:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      # The files come from an expression, so the file does not show that any is uploaded.
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          files: ${{ steps.pack.outputs.files }}
+          fail_on_unmatched_files: true
+  notes-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          body: Release notes only
+      # One operand is the tag or a file, and the file does not show which.
+      - run: gh release create dist/*.tar.gz
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+      - run: gh release create "${GITHUB_REF_NAME}" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+  upload-release-asset:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/upload-release-asset@ef2adfe8cb8ebfa540930c452c576b3819990faa # expect: unsigned-release
+        with:
+          asset_path: dist/app.tar.gz
+  svenstaro-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: svenstaro/upload-release-action@29e53e917877a24fad85510ded594ab3c9ca12de # expect: unsigned-release
+        with:
+          file: dist/app.zip
+  mixed-name:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4 # expect: unsigned-release
+        with:
+          files: dist/app-${{ github.ref_name }}.tar.gz
+          fail_on_unmatched_files: true
+  asset-from-output:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      # Nothing but an expression names the file, so the rule does not count it as an upload.
+      - uses: actions/upload-release-asset@ef2adfe8cb8ebfa540930c452c576b3819990faa
+        with:
+          asset_path: ${{ steps.pack.outputs.path }}
+```
+
+**Compliant**
+
+`tests/fixtures/rules/unsigned-release.clean.yml`
+
+```yaml
+name: Unsigned releases
+on:
+  push:
+    tags: ["v*"]
+permissions: {}
+jobs:
+  attest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      # One signing step in an earlier job covers the uploads of the whole workflow.
+      - uses: actions/attest-build-provenance@9d57eef8c06cd9d6b433effeeb7a6a77b3ff94ad
+        with:
+          subject-path: dist/*
+  softprops-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          files: dist/*
+          fail_on_unmatched_files: true
+  ncipollo-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: ncipollo/release-action@4197432cf2a5d841d2b2bd8b3dff50ec1284542b
+        with:
+          artifacts: "dist/*.tar.gz,dist/*.zip"
+  gh-upload:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: gh release upload "${GITHUB_REF_NAME}" dist/* --repo "${GITHUB_REPOSITORY}"
+        env:
+          GH_TOKEN: ${{ github.token }}
+  gh-create:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: gh release create "${GITHUB_REF_NAME}" dist/*.tar.gz --verify-tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+  files-from-output:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      # The files come from an expression, so the file does not show that any is uploaded.
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          files: ${{ steps.pack.outputs.files }}
+          fail_on_unmatched_files: true
+  notes-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          body: Release notes only
+      # One operand is the tag or a file, and the file does not show which.
+      - run: gh release create dist/*.tar.gz
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+      - run: gh release create "${GITHUB_REF_NAME}" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+  upload-release-asset:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/upload-release-asset@ef2adfe8cb8ebfa540930c452c576b3819990faa
+        with:
+          asset_path: dist/app.tar.gz
+  svenstaro-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: svenstaro/upload-release-action@29e53e917877a24fad85510ded594ab3c9ca12de
+        with:
+          file: dist/app.zip
+  mixed-name:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          files: dist/app-${{ github.ref_name }}.tar.gz
+          fail_on_unmatched_files: true
+  asset-from-output:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      # Nothing but an expression names the file, so the rule does not count it as an upload.
+      - uses: actions/upload-release-asset@ef2adfe8cb8ebfa540930c452c576b3819990faa
+        with:
+          asset_path: ${{ steps.pack.outputs.path }}
+```
+
 ## `script-injection`
 
 Untrusted event data and composite action inputs must not be expanded into scripts with `${{ }}`.
@@ -1749,7 +2001,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_URL: ${{ github.event.pull_request.html_url }}
-  # `--admin` skips the required reviews, and a push can merge any open pull request.
   gh-admin: # expect: unchecked-auto-merge
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -1775,36 +2026,6 @@ jobs:
       - uses: pascalgn/automerge-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v0.16.4
         env:
           GITHUB_TOKEN: ${{ github.token }}
-  # An `||` alternative that names nobody lets every pull request through.
-  or-alternative: # expect: unchecked-auto-merge
-    if: github.actor == 'dependabot[bot]' || contains(github.event.pull_request.title, 'deps')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - run: gh pr merge --auto --squash "$PR_URL"
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_URL: ${{ github.event.pull_request.html_url }}
-  # `!=` excludes one person and checks no one else.
-  inequality: # expect: unchecked-auto-merge
-    if: github.actor != 'alice'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - run: gh pr merge --auto --squash "$PR_URL"
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_URL: ${{ github.event.pull_request.html_url }}
-  # A condition on the pull request's title is not a condition on its author.
-  title-only: # expect: unchecked-auto-merge
-    if: contains(github.event.pull_request.title, '[auto]')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - run: gh pr merge --auto --squash "$PR_URL"
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_URL: ${{ github.event.pull_request.html_url }}
 ```
 
 **Compliant**
@@ -1821,70 +2042,45 @@ on:
   workflow_dispatch:
 permissions: {}
 jobs:
-  dependabot-actor:
-    if: github.actor == 'dependabot[bot]'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - run: gh pr merge --auto --squash "$PR_URL"
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_URL: ${{ github.event.pull_request.html_url }}
-  # The author of the pull request, not the person who applied the label, is the one that matters.
-  dependabot-author:
+  gh-auto:
     if: github.event.pull_request.user.login == 'dependabot[bot]'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - run: gh pr merge --auto --squash "$PR_URL"
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_URL: ${{ github.event.pull_request.html_url }}
-  member-author:
-    if: github.event.pull_request.author_association == 'MEMBER'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - run: gh pr merge --auto --squash "$PR_URL"
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_URL: ${{ github.event.pull_request.html_url }}
-  # Dependabot's metadata is set only for its own pull requests, so a condition on it holds only there.
-  dependabot-metadata:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       pull-requests: write
     steps:
-      - id: metadata
-        uses: dependabot/fetch-metadata@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v3
-      - if: steps.metadata.outputs.update-type == 'version-update:semver-patch'
-        run: gh pr merge --auto --squash "$PR_URL"
+      - run: gh pr merge --auto --squash "$PR_URL"
         env:
           GH_TOKEN: ${{ github.token }}
           PR_URL: ${{ github.event.pull_request.html_url }}
-  # A job that opens its own pull request merges its own, not an outsider's.
-  own-pull-request:
+  gh-admin:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - run: gh pr create --fill --base main
+      - run: gh pr merge --admin --merge 42
         env:
           GH_TOKEN: ${{ github.token }}
-      - run: gh pr merge --auto --squash
-        env:
-          GH_TOKEN: ${{ github.token }}
-  # A maintainer starts this job by hand, so the rule does not report it.
-  maintainer-dispatch:
-    if: github.event_name == 'workflow_dispatch'
+  enable-action:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      pull-requests: write
     steps:
-      - run: gh pr merge --admin --merge "$PR_NUMBER"
+      - uses: peter-evans/enable-pull-request-automerge@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v3
+        with:
+          pull-request-number: ${{ github.event.pull_request.number }}
+  label-action:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: pascalgn/automerge-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v0.16.4
         env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ inputs.pr }}
-  # Reading and commenting do not merge.
+          GITHUB_TOKEN: ${{ github.token }}
   read-only:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -3887,20 +4083,13 @@ jobs:
   kubectl-apply: # expect: unprotected-deployment
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    permissions:
-      contents: read
     steps:
-      - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v4.2.2
-        with:
-          persist-credentials: false
       - run: kubectl apply -f prod.yml
-  # Global options before the subcommand take their values with them.
   kubectl-namespace: # expect: unprotected-deployment
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - run: kubectl -n prod --context prod-cluster apply -f prod.yml
-  # A deploy among other commands of the script is still a deploy.
   helm-upgrade: # expect: unprotected-deployment
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -3921,9 +4110,6 @@ jobs:
   pages: # expect: unprotected-deployment
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    permissions:
-      pages: write
-      id-token: write
     steps:
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
   gh-pages-branch: # expect: unprotected-deployment
@@ -3934,27 +4120,6 @@ jobs:
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./public
-  # Terraform does not run on a local cluster, so the cluster the job creates does not excuse it.
-  local-cluster-terraform: # expect: unprotected-deployment
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - run: kind create cluster
-      - run: terraform apply -auto-approve
-  # `environment` set to nothing is not a named environment.
-  empty-environment: # expect: unprotected-deployment
-    environment:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - run: kubectl apply -f prod.yml
-  # Pull requests are not the only trigger: a `push` alternative in the condition keeps the job.
-  push-or-pull: # expect: unprotected-deployment
-    if: github.event_name == 'pull_request' || github.event_name == 'push'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - run: helm upgrade web ./chart
 ```
 
 **Compliant**
@@ -3970,63 +4135,53 @@ on:
   workflow_dispatch:
 permissions: {}
 jobs:
-  named-environment:
+  kubectl-apply:
     environment: production
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - run: kubectl apply -f prod.yml
-  expression-environment:
-    environment: ${{ inputs.environment }}
+  kubectl-namespace:
+    environment: production
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - run: terraform apply -auto-approve
-  mapping-environment:
-    environment:
-      name: production
-      url: https://example.com
+      - run: kubectl -n prod --context prod-cluster apply -f prod.yml
+  helm-upgrade:
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: |
+          helm lint ./chart
+          helm upgrade --install web ./chart --namespace prod
+  terraform-apply:
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: terraform -chdir=infra apply -auto-approve
+  sam-deploy:
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: sam deploy --no-confirm-changeset
+  pages:
+    environment: github-pages
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
-  # Server-side dry runs change nothing, so the job deploys nothing.
-  dry-run:
+  gh-pages-branch:
+    environment: production
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - run: kubectl apply --dry-run=server -f prod.yml
-      - run: helm upgrade --install web ./chart --dry-run
-  # A kind cluster that the job creates is local, so kubectl does not reach production.
-  local-cluster:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - run: kind create cluster
-      - run: kubectl apply -f deploy.yml
-  # The kind action creates the cluster that the job deploys to.
-  kind-action:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: helm/kind-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-      - run: kubectl apply -f deploy.yml
-  kind-action-container-tools:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: container-tools/kind-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-      - run: helm install web ./chart
-  # The job runs for pull requests only, so it deploys previews, not what users reach.
-  preview:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: cloudflare/wrangler-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - uses: peaceiris/actions-gh-pages@b9fa2717ebe8607b70f4407b3286c90b4983a6a1
         with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-  # Reading and planning change nothing.
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./public
   read-only:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -4034,7 +4189,7 @@ jobs:
       - run: kubectl get pods -n prod
       - run: terraform plan -out=tfplan
       - run: helm lint ./chart
-  # A reusable workflow call has no steps, and it cannot set `environment`, so it is not reported.
+  # A reusable workflow call has no steps, so the called workflow is checked in its own file.
   called:
     uses: ./.github/workflows/deploy.yml
     secrets: inherit

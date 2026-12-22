@@ -1,0 +1,111 @@
+name: Unsigned releases
+on:
+  push:
+    tags: ["v*"]
+permissions: {}
+jobs:
+  softprops-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4 # expect: unsigned-release
+        with:
+          files: dist/*
+          fail_on_unmatched_files: true
+  ncipollo-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: ncipollo/release-action@4197432cf2a5d841d2b2bd8b3dff50ec1284542b # expect: unsigned-release
+        with:
+          artifacts: "dist/*.tar.gz,dist/*.zip"
+  gh-upload:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: gh release upload "${GITHUB_REF_NAME}" dist/* --repo "${GITHUB_REPOSITORY}" # expect: unsigned-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+  gh-create:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: gh release create "${GITHUB_REF_NAME}" dist/*.tar.gz --verify-tag # expect: unsigned-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+  files-from-output:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      # The files come from an expression, so the file does not show that any is uploaded.
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          files: ${{ steps.pack.outputs.files }}
+          fail_on_unmatched_files: true
+  notes-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          body: Release notes only
+      # One operand is the tag or a file, and the file does not show which.
+      - run: gh release create dist/*.tar.gz
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+      - run: gh release create "${GITHUB_REF_NAME}" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+  upload-release-asset:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/upload-release-asset@ef2adfe8cb8ebfa540930c452c576b3819990faa # expect: unsigned-release
+        with:
+          asset_path: dist/app.tar.gz
+  svenstaro-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: svenstaro/upload-release-action@29e53e917877a24fad85510ded594ab3c9ca12de # expect: unsigned-release
+        with:
+          file: dist/app.zip
+  mixed-name:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4 # expect: unsigned-release
+        with:
+          files: dist/app-${{ github.ref_name }}.tar.gz
+          fail_on_unmatched_files: true
+  asset-from-output:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      # Nothing but an expression names the file, so the rule does not count it as an upload.
+      - uses: actions/upload-release-asset@ef2adfe8cb8ebfa540930c452c576b3819990faa
+        with:
+          asset_path: ${{ steps.pack.outputs.path }}
