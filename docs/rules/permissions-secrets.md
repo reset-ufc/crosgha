@@ -801,8 +801,8 @@ The steps and the scopes they need, in the mode that uses OIDC:
 The AWS login has more conditions. Without an OIDC token, the action falls back to the credentials of the environment,
 which a self-hosted runner with an AWS role provides. So the step counts only when `runs-on` names GitHub-hosted labels
 only, and no variable or earlier step sets credentials. An expression in `runs-on` or in an input that would switch the
-mode, such as `role-chaining`, leaves the step out, because the file does not decide the mode. Reusable workflow calls are not reported: the file does not show whether the called workflow asks
-for a token.
+mode, such as `role-chaining`, leaves the step out, because the file does not decide the mode. Reusable workflow calls
+are not reported: the file does not show whether the called workflow asks for a token.
 
 **Why it matters.** GitHub's docs say the job or workflow must grant `id-token: write` before it can request an OIDC
 token, and that without it the token cannot be requested. The attestation docs list `id-token: write` and

@@ -2686,6 +2686,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      id-token: write
     steps:
       - uses: aws-actions/configure-aws-credentials@v6
         with:
