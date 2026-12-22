@@ -264,6 +264,15 @@ pub fn run() -> ExitCode {
     })();
     match result {
         Ok(mut scan) => {
+            // Checked before `--fix` writes anything, so a refused run leaves every file as it was.
+            if let Some(target) = &args.sarif_file
+                && sarif_replaces_input(target, &scan)
+            {
+                return fail(format_args!(
+                    "{}: refused: the SARIF report would replace an input of the scan or a file in `.github/workflows`",
+                    target.display()
+                ));
+            }
             if args.modes.fix {
                 write_fixes(&mut scan.files, &scan.errors);
             }
@@ -836,6 +845,26 @@ fn anchor(repository: &mut [Located], files: &[FileReport]) {
                 .map(|file| file.path.clone());
         }
     }
+}
+
+/// Whether `--sarif-file` would replace an input of the scan, or any file in a `.github/workflows`
+/// directory. Both sides are resolved first, so a relative path, an absolute one, and a symbolic
+/// link to the same file match, and a target that does not exist yet is checked too.
+fn sarif_replaces_input(target: &Path, scan: &Scan) -> bool {
+    let target = filesystem::write_target(target);
+    let errored = scan.errors.iter().filter_map(|error| match error {
+        RunError::File { path, .. } => Some(path.as_path()),
+        RunError::Skipped(_) => None,
+    });
+    let mut inputs = scan
+        .files
+        .iter()
+        .map(|file| file.path.as_path())
+        .chain(errored);
+    target
+        .ancestors()
+        .any(|directory| directory.ends_with(".github/workflows"))
+        || inputs.any(|input| filesystem::write_target(input) == target)
 }
 
 /// A workflow that failed to parse or an incomplete scan blocks every write, so those runs leave

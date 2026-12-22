@@ -8,7 +8,9 @@
 | `github` | Workflow-command annotations, without columns on a multi-line span; a repository-wide finding points at line 1 of the first scanned workflow of its `.github` directory, and a finding in another repository's action at the scanned `uses:` line, as in SARIF. The default when `GITHUB_ACTIONS=true`. |
 | `agent` | One brief line per finding for AI agents: `path:line:col: severity rule: location: message (zizmor: id; actionlint: id) help: <rule summary>`, with the equivalents only when the rule has any, after oxlint's format of the same name. A finding in another repository's action starts at the scanned `uses:` line, puts `owner/repo@<sha>:path/action.yml:line: ` before its location, and ends its message with `(via <chain>)`. |
 
-`--sarif-file FILE` also writes SARIF during any format, so one run serves the log and the Security tab. After `--fix`,
+`--sarif-file FILE` also writes SARIF during any format, so one run serves the log and the Security tab. It exits 2 before
+writing anything when FILE is an input of the scan or lies in a `.github/workflows` directory, compared after resolving
+symbolic links. After `--fix`,
 every format lists what remains on disk: the findings left in each written file, and the original findings of a file
 whose fixes were not written. Columns count characters in every format but SARIF. Text is colored on a terminal;
 `NO_COLOR` turns it off, a non-empty `FORCE_COLOR` turns it on unless `NO_COLOR` is set, and `--color always|never`
