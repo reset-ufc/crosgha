@@ -1,0 +1,10 @@
+name: cache-read
+on:
+  workflow_call:
+cache-mode: read
+jobs:
+  work:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: echo work

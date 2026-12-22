@@ -1,0 +1,12 @@
+name: cache-covers
+on:
+  push:
+    branches: [main]
+cache-mode: write
+jobs:
+  covers-read:
+    uses: ./.github/workflows/cache-read.yml
+  covers-write-only:
+    uses: ./.github/workflows/cache-wo.yml
+  covers-write:
+    uses: ./.github/workflows/cache-write.yml

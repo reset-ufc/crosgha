@@ -1,0 +1,6 @@
+name: long-04
+on:
+  workflow_call:
+jobs:
+  next:
+    uses: ./.github/workflows/long-05.yml

@@ -6,7 +6,7 @@ The hook and the Action both run the CLI binary; neither contains a second detec
 | Area | Current state |
 |---|---|
 | CLI pipeline | Runnable: personas, `fail-on`, zizmor-compatible flags, and `migrate`. |
-| Rule modules | 51 rules covering every taxonomy tag: 43 per file, 3 per repository, 5 online. Step rules also run on composite actions' `runs.steps`, and metadata checks on action files, local or read from another repository with `--follow-actions`. |
+| Rule modules | 52 rules covering every taxonomy tag: 43 per file, 4 per repository, 5 online. Step rules also run on composite actions' `runs.steps`, and metadata checks on action files, local or read from another repository with `--follow-actions`. |
 | Config and ignores | `crosgha.yml` or `zizmor.yml` (disable, ignore, remap, and per-rule options), and inline `crosgha:` or `zizmor:` ignore comments. |
 | Fix validation | Runnable for add, replace, and remove proposals; `persist-credentials` and `error-suppression` add a step input, `removed-feature` replaces a value, `deprecated-command` and `embedded-script-lint` rewrite lines of a `run` script, `unsafe-if-condition` replaces the source of an `if` scalar, `readability` the source of a step value, and `redundant-setting` removes a key. |
 | Reports | Text, versioned JSON, SARIF 2.1.0, GitHub annotations (default under `GITHUB_ACTIONS=true`), and brief agent lines from the same findings; `--sarif-file` adds SARIF to any format. |

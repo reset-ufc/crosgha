@@ -1,0 +1,12 @@
+name: perms-all
+on:
+  push:
+    branches: [main]
+permissions: write-all
+jobs:
+  wide:
+    uses: ./.github/workflows/wide.yml
+  readall:
+    uses: ./.github/workflows/readall.yml
+  issues:
+    uses: ./.github/workflows/issues.yml

@@ -1,0 +1,6 @@
+name: ten-05
+on:
+  workflow_call:
+jobs:
+  next:
+    uses: ./.github/workflows/ten-06.yml

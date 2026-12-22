@@ -1,0 +1,11 @@
+name: wide
+on:
+  workflow_call:
+permissions:
+  contents: write
+jobs:
+  work:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: echo work

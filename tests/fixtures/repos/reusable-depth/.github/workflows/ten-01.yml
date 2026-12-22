@@ -1,0 +1,7 @@
+name: ten-01
+on:
+  push:
+    branches: [main]
+jobs:
+  next:
+    uses: ./.github/workflows/ten-02.yml

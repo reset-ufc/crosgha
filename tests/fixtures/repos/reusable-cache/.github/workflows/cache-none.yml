@@ -1,0 +1,7 @@
+name: cache-none
+on:
+  push:
+    branches: [main]
+jobs:
+  unset:
+    uses: ./.github/workflows/cache-write.yml

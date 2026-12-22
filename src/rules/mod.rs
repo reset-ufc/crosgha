@@ -161,7 +161,7 @@ pub enum ChangeKind {
 
 pub use common::{Call, calls, local_actions};
 pub use repository::{Located, Place, RunNode, RunNodes, run_node as workflow_run_node};
-pub use reusable::local_calls as local_reusable_calls;
+pub use reusable::{Edge, Flag, chains as reusable_chains, uses_of as reusable_uses};
 
 /// The rule's `rules.<id>.config` block, if the config has one.
 pub type Options<'a> = Option<&'a yaml_serde::Value>;
@@ -685,10 +685,11 @@ pub fn reusable_calls<'a>(
     callee: impl Fn(&str) -> Option<&'a Workflow>,
     settings: &Settings,
     file: &str,
+    flags: &[Flag],
 ) -> Result<Vec<Finding>, String> {
     let mut findings = Vec::new();
     if enabled(&correctness::SCHEMA, settings) {
-        for (route, location, message) in reusable::problems(workflow, callee) {
+        for (route, location, message) in reusable::problems(workflow, callee, flags) {
             findings.push(common::finding(
                 workflow,
                 &correctness::SCHEMA,
