@@ -34,23 +34,24 @@ pub const LABEL_ACTOR: Rule = Rule {
     relational: false,
 };
 
-/// Contexts that name the person who started the event.
-const ACTOR_CONTEXTS: &[&str] = &[
+/// The commenter's role. `pull_request.author_association` and `issue.author_association` name the
+/// author of another object, so they do not match.
+const COMMENTER_ROLE: &str = "comment.author_association";
+
+/// Contexts that name the person who started the event, and the commenter's role.
+pub(super) const ACTOR_CONTEXTS: &[&str] = &[
     "github.actor",
     "github.triggering_actor",
     "github.event.comment.user.login",
     "github.event.sender.login",
+    COMMENTER_ROLE,
 ];
-
-/// The commenter's role. `pull_request.author_association` and `issue.author_association` name the
-/// author of another object, so they do not match.
-const COMMENTER_ROLE: &str = "comment.author_association";
 
 /// Write scopes that comment bots need to answer any commenter, so they do not count as write access.
 const COMMENT_SCOPES: &[&str] = &["issues", "pull-requests", "discussions"];
 
 /// Lowercase text with its dots normalized and its whitespace removed, so one comparison has one form.
-fn compact(text: &str) -> String {
+pub(super) fn compact(text: &str) -> String {
     expression::dotted(&text.to_ascii_lowercase())
         .chars()
         .filter(|character| !character.is_whitespace())
@@ -59,7 +60,7 @@ fn compact(text: &str) -> String {
 
 /// Whether one `&&` operand affirmatively names the actor or the commenter's role: `== 'name'`, or
 /// `contains(<list>, <context>)`. A `!=` excludes one actor and checks nothing, so it does not count.
-fn names_actor(operand: &str, contexts: &[&str]) -> bool {
+pub(super) fn names_actor(operand: &str, contexts: &[&str]) -> bool {
     let operand = compact(operand);
     contexts.iter().any(|context| operand.contains(*context))
         && !operand.starts_with('!')
@@ -69,18 +70,16 @@ fn names_actor(operand: &str, contexts: &[&str]) -> bool {
             || (operand.contains("contains(") && operand.contains(['\'', '"'])))
 }
 
-/// Whether a condition holds only for a person the author named: every `||` alternative that can hold
-/// for `event` needs an operand that checks the actor or the commenter's role.
-fn checks_actor(condition: &str, event: &str) -> bool {
+/// Whether a condition holds only for the people `matches` accepts: every `||` alternative that can
+/// hold for `event` needs an `&&` operand that `matches`.
+pub(super) fn checks_with(condition: &str, event: &str, matches: &dyn Fn(&str) -> bool) -> bool {
     expression::fallbacks(condition)
         .iter()
         .filter(|alternative| !never_runs_for(alternative, event))
         .all(|alternative| {
             expression::split_outside_groups(alternative, "&&")
                 .iter()
-                .any(|operand| {
-                    names_actor(operand, ACTOR_CONTEXTS) || names_actor(operand, &[COMMENTER_ROLE])
-                })
+                .any(|operand| matches(operand))
         })
 }
 
@@ -125,11 +124,13 @@ fn reads_commenter_role(text: &str) -> bool {
 
 /// Whether the job checks who started it: its own condition, a step's, an `environment` (which may
 /// require reviewers), a permission lookup, or the commenter's role read by a script.
-fn checks_job(job: &Job, event: &str) -> bool {
+pub(super) fn checks_job(job: &Job, event: &str) -> bool {
     let condition_checks = |condition: &Value| {
-        condition
-            .as_str()
-            .is_some_and(|text| checks_actor(&expression::strip_delimiters(text), event))
+        condition.as_str().is_some_and(|text| {
+            checks_with(&expression::strip_delimiters(text), event, &|operand| {
+                names_actor(operand, ACTOR_CONTEXTS)
+            })
+        })
     };
     let mut scripted = false;
     common::strings(job.value, &Route::default(), &mut |_, text| {
@@ -154,27 +155,27 @@ fn needed<'a>(job: &Job<'a>) -> Vec<&'a str> {
     }
 }
 
-/// Whether the job or a job it waits for, at any depth, checks the starter: a skipped gate skips
-/// every job after it. A visited set stops a `needs` cycle.
-fn starter_checked<'a>(jobs: &[Job<'a>], job: &Job<'a>, event: &str) -> bool {
-    if checks_job(job, event) {
-        return true;
-    }
+/// The jobs that a job waits for, at any depth: a skipped gate skips every job after it. A visited set
+/// stops a `needs` cycle.
+pub(super) fn gates<'j, 'a>(jobs: &'j [Job<'a>], job: &Job<'a>) -> Vec<&'j Job<'a>> {
     let mut visited = BTreeSet::new();
+    let mut gates = Vec::new();
     let mut pending = needed(job);
     while let Some(name) = pending.pop() {
         if !visited.insert(name) {
             continue;
         }
-        let Some(gate) = jobs.iter().find(|other| other.name == name) else {
-            continue;
-        };
-        if checks_job(gate, event) {
-            return true;
+        if let Some(gate) = jobs.iter().find(|other| other.name == name) {
+            pending.extend(needed(gate));
+            gates.push(gate);
         }
-        pending.extend(needed(gate));
     }
-    false
+    gates
+}
+
+/// Whether the job or a job it waits for checks the starter.
+fn starter_checked(jobs: &[Job], job: &Job, event: &str) -> bool {
+    checks_job(job, event) || gates(jobs, job).iter().any(|gate| checks_job(gate, event))
 }
 
 /// Whether the text reads a named secret other than the automatic token.
@@ -188,7 +189,7 @@ fn names_other_secret(text: &str) -> bool {
 
 /// Whether the job reads a named secret other than the automatic token, or inherits every secret.
 /// A workflow-level `env` reaches every job, so its secrets count too.
-fn reads_secret(workflow: &Workflow, job: &Job) -> bool {
+pub(super) fn reads_secret(workflow: &Workflow, job: &Job) -> bool {
     if job.get("secrets").and_then(Value::as_str) == Some("inherit") {
         return true;
     }
@@ -242,7 +243,7 @@ fn excludes_operand(operand: &str, event: &str) -> bool {
 
 /// Whether a job's `if` cannot hold for `event`, so the job never runs for it. Only a condition with
 /// no `||` qualifies: one alternative that runs for the event keeps the job.
-fn excludes_event(job: &Job, event: &str) -> bool {
+pub(super) fn excludes_event(job: &Job, event: &str) -> bool {
     let Some(condition) = job.get("if").and_then(Value::as_str) else {
         return false;
     };

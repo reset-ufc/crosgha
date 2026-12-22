@@ -1,6 +1,8 @@
 mod action_metadata;
+mod auto_merge;
 pub(crate) mod common;
 mod correctness;
+mod deployment;
 mod deprecation;
 mod env_injection;
 mod error_suppression;
@@ -256,6 +258,7 @@ const REGISTRY: &[(&Rule, Detect, Reads)] = &[
         trigger_actor::label_actor,
         Reads::Workflow,
     ),
+    (&auto_merge::RULE, auto_merge::detect, Reads::Workflow),
     (
         &injection::DANGEROUS_TRIGGER,
         injection::dangerous_trigger,
@@ -336,6 +339,7 @@ const REGISTRY: &[(&Rule, Detect, Reads)] = &[
         Reads::Steps,
     ),
     (&permissions::OIDC, permissions::oidc, Reads::Workflow),
+    (&deployment::RULE, deployment::detect, Reads::Workflow),
     // Runner
     (&runner::MONITORING, runner::monitoring, Reads::Workflow),
     (&runner::VERSIONING, runner::versioning, Reads::Workflow),
