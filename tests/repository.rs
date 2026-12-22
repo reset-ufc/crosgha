@@ -277,9 +277,9 @@ fn reusable_permissions_are_compared_only_when_written() {
     assert_eq!(
         schema_lines("reusable-permissions"),
         [
-            ".github/workflows/perms-caller.yml:9",
             ".github/workflows/perms-caller.yml:15",
             ".github/workflows/perms-caller.yml:18",
+            ".github/workflows/perms-caller.yml:9",
         ]
     );
 }
@@ -291,9 +291,9 @@ fn reusable_cache_mode_is_compared_only_when_the_caller_sets_one() {
     assert_eq!(
         schema_lines("reusable-cache"),
         [
-            ".github/workflows/cache-caller.yml:8",
             ".github/workflows/cache-caller.yml:14",
             ".github/workflows/cache-caller.yml:17",
+            ".github/workflows/cache-caller.yml:8",
         ]
     );
 }
