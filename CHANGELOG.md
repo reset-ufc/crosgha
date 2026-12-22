@@ -1,5 +1,88 @@
 # Changelog
 
+## [0.27.0](https://github.com/reset-ufc/crosgha/compare/v0.26.3...v0.27.0) (2026-12-22)
+
+
+### Added
+
+* **rules:** check syntax limits, filters, and action metadata ([414adc4](https://github.com/reset-ufc/crosgha/commit/414adc4ec105aef49c3555a843ed44435d6d8362))
+* **rules:** check the actor of issue_comment and label triggers ([76a08c2](https://github.com/reset-ufc/crosgha/commit/76a08c20566e97a7b303e0368685f8d809f621e7))
+* **rules:** check the actor of issue_comment and label triggers ([59e9b2b](https://github.com/reset-ufc/crosgha/commit/59e9b2bb7d05b252b367540e8dc357df1f6513d9)), closes [#222](https://github.com/reset-ufc/crosgha/issues/222)
+* **rules:** flag --entrypoint in job container options ([732515a](https://github.com/reset-ufc/crosgha/commit/732515a6b7eb058297fab046b6dcaac15dd8952f))
+* **rules:** flag --entrypoint in job container options ([c45dfd2](https://github.com/reset-ufc/crosgha/commit/c45dfd283a235996e29cf70dfe116b45c1a23fc6)), closes [#196](https://github.com/reset-ufc/crosgha/issues/196)
+* **rules:** report --privileged in container options ([1cffa4b](https://github.com/reset-ufc/crosgha/commit/1cffa4b319cd84f956dd5ae2d19cb9b55109ebdb))
+* **rules:** report --privileged in container options ([ea2228e](https://github.com/reset-ufc/crosgha/commit/ea2228ee0a536bd05618f503f95471c1db6321a5)), closes [#212](https://github.com/reset-ufc/crosgha/issues/212)
+* **rules:** report harden-runner audit on Linux runners ([99788ac](https://github.com/reset-ufc/crosgha/commit/99788ac5713a37159c51a6e1f618ca124b60ff77))
+* **rules:** report harden-runner audit on Linux runners ([57df026](https://github.com/reset-ufc/crosgha/commit/57df026dd155acebaf82577b3f54d82fd1aaf946)), closes [#213](https://github.com/reset-ufc/crosgha/issues/213)
+* **rules:** report installs that ignore the lock file ([111a545](https://github.com/reset-ufc/crosgha/commit/111a545eb7cca2f525d47b0ec095657131c27f92))
+* **rules:** report installs that ignore the lock file ([9234dc4](https://github.com/reset-ufc/crosgha/commit/9234dc4c1575177cda385dbc72c29f849b217efb)), closes [#217](https://github.com/reset-ufc/crosgha/issues/217)
+* **rules:** report OIDC steps without the permissions they need ([7ab9d30](https://github.com/reset-ufc/crosgha/commit/7ab9d30d7ddde50ba5f5bd42b554966710bb247a))
+* **rules:** report OIDC steps without the permissions they need ([13ad2b1](https://github.com/reset-ufc/crosgha/commit/13ad2b12f23fc9a9cb490c0d7392373ab3614576)), closes [#200](https://github.com/reset-ufc/crosgha/issues/200)
+* **rules:** report printed secrets and job-level secrets ([f7d7661](https://github.com/reset-ufc/crosgha/commit/f7d7661c39717ec1f48261ed133f43d720aca59c))
+* **rules:** report printed secrets and job-level secrets ([a539937](https://github.com/reset-ufc/crosgha/commit/a53993794d404fa95418dc6422c2e88f384f21d7))
+* **rules:** report release assets without a signature or attestation ([ed35555](https://github.com/reset-ufc/crosgha/commit/ed35555c71b4352599c7e93747dd0b5d07c9ccf5))
+* **rules:** report release assets without a signature or attestation ([0c8e131](https://github.com/reset-ufc/crosgha/commit/0c8e131b746618e123e45c39624b7e1e581a2b1e)), closes [#216](https://github.com/reset-ufc/crosgha/issues/216)
+* **rules:** report secure-use secret, env, cache, and checkout cases ([ab44bba](https://github.com/reset-ufc/crosgha/commit/ab44bbad01d8093d90e66e45c2cb2030443fab58))
+* **rules:** report secure-use secret, env, cache, and checkout cases ([2a6413b](https://github.com/reset-ufc/crosgha/commit/2a6413b02cce7bd009e0ce7d9dc595384c10e1d0)), closes [#199](https://github.com/reset-ufc/crosgha/issues/199)
+* **rules:** report string workflow inputs expanded into scripts ([ec65b18](https://github.com/reset-ufc/crosgha/commit/ec65b18eced205a4c1c9890183411480044b41fa))
+* **rules:** report string workflow inputs expanded into scripts ([09cc266](https://github.com/reset-ufc/crosgha/commit/09cc266d43cdfb4704a384d0a3de2d5d96a2580c)), closes [#214](https://github.com/reset-ufc/crosgha/issues/214)
+* **rules:** report workflow_run chains deeper than GitHub runs ([6c74e58](https://github.com/reset-ufc/crosgha/commit/6c74e58847b95450a46ee45062762e578086bc9d))
+* **rules:** report workflow_run chains deeper than GitHub runs ([3dd3c22](https://github.com/reset-ufc/crosgha/commit/3dd3c227661eb6973cca3343ae97faee6faa549b)), closes [#202](https://github.com/reset-ufc/crosgha/issues/202)
+* **rules:** widen unsigned-release signers and publishers ([44f8e4f](https://github.com/reset-ufc/crosgha/commit/44f8e4fe65a0820127b2de72d5b6f0d4c192b0e2))
+* **schema-validity:** check calls to local reusable workflows ([fee8c60](https://github.com/reset-ufc/crosgha/commit/fee8c608d20e634caa4081103757cad56cebec0e))
+* **schema-validity:** check calls to local reusable workflows ([b9d33aa](https://github.com/reset-ufc/crosgha/commit/b9d33aa3fbec2eef8df5bd8e88a9a85454968874))
+* **schema-validity:** check reusable workflow levels, loops, calls, permissions, and cache-mode ([cac256a](https://github.com/reset-ufc/crosgha/commit/cac256a4b356d74344c50c2f6d605550ad8d0531))
+* **schema-validity:** check reusable workflow levels, loops, calls, permissions, and cache-mode ([6f7a18e](https://github.com/reset-ufc/crosgha/commit/6f7a18e11bcdfb7669eda7dd95a9fac922ac7673))
+* **schema-validity:** report runs.pre in local actions that are called ([afd932b](https://github.com/reset-ufc/crosgha/commit/afd932b36294e684d6f6c46e79de534dd2ebcf56))
+* **schema-validity:** report runs.pre in local actions that are called ([8623110](https://github.com/reset-ufc/crosgha/commit/862311042b085cd71952130ac93f809771ea3ccd)), closes [#198](https://github.com/reset-ufc/crosgha/issues/198)
+
+
+### Fixed
+
+* **action:** accept the strict-collection input of zizmor-action ([899db4f](https://github.com/reset-ufc/crosgha/commit/899db4f225dbaf103804a2882db2f1d9063f8da3))
+* **cli:** refuse a --sarif-file that replaces an input or a workflow ([f1d30e7](https://github.com/reset-ufc/crosgha/commit/f1d30e7eba04272f0e57de49d120e2bb006be163))
+* **cli:** refuse a --sarif-file that replaces an input or a workflow ([09bd92e](https://github.com/reset-ufc/crosgha/commit/09bd92efb134066065b151289fc601ce49a8c91b)), closes [#224](https://github.com/reset-ufc/crosgha/issues/224)
+* **rules:** count only steps that run a scanner as security tooling ([8ad2518](https://github.com/reset-ufc/crosgha/commit/8ad25180819446434de1d2b2d0225ba8cb3a21a1))
+* **rules:** narrow the AWS OIDC check and the cloud key note ([131fb5c](https://github.com/reset-ufc/crosgha/commit/131fb5c75a5d79fc7e64cddb97f625cea5297fed)), closes [#200](https://github.com/reset-ufc/crosgha/issues/200)
+* **rules:** report pipenv --skip-lock and accept bun flag aliases ([ab25135](https://github.com/reset-ufc/crosgha/commit/ab251357e028ac0a34bc10989ccd949b920d3671))
+* **rules:** report pull request code run on issue_comment ([815c03b](https://github.com/reset-ufc/crosgha/commit/815c03b67c5d4a5a015c463d9a2e62314b695036))
+* **rules:** report untyped workflow_dispatch inputs as strings ([b252cda](https://github.com/reset-ufc/crosgha/commit/b252cdaca0525c5949daba32df3544fa23e5b2d4))
+* **rules:** skip comment bots and recognize more actor checks ([680a672](https://github.com/reset-ufc/crosgha/commit/680a672b612fec92a5453ec369bbba4cf42bd3d3)), closes [#222](https://github.com/reset-ufc/crosgha/issues/222)
+* **schema-validity:** keep called-action findings in line order ([247c4c6](https://github.com/reset-ufc/crosgha/commit/247c4c6336d72a40bea069cdcec8c55acf60d40f))
+* **schema-validity:** nest the route of reusable-call findings ([16cb979](https://github.com/reset-ufc/crosgha/commit/16cb97989c042a7e7f089a43909d80b61d93a963))
+* **schema-validity:** report workflow_call inputs without a type ([a54557f](https://github.com/reset-ufc/crosgha/commit/a54557f697330a566108e53f2e4964fe69bb4cb9))
+* **schema-validity:** report workflow_call inputs without a type ([7ab75ae](https://github.com/reset-ufc/crosgha/commit/7ab75ae602a64a56c61b1cf95c5fe49d1c27962d))
+* **secrets-exposure:** skip group output sent to a file and non-secret values ([f92ee6c](https://github.com/reset-ufc/crosgha/commit/f92ee6ce7d3635d291d7d234a720928a0caefac4))
+
+
+### Changed
+
+* **report:** stream the SARIF report ([66472de](https://github.com/reset-ufc/crosgha/commit/66472decd059d176e15dcee6abdff7db806ed225))
+* **report:** stream the SARIF report ([8c58ad7](https://github.com/reset-ufc/crosgha/commit/8c58ad7bc05684649afd23d666ab1ebeac33d33a)), closes [#220](https://github.com/reset-ufc/crosgha/issues/220)
+* **schema-validity:** resolve reusable calls from the paths each file records ([52d872a](https://github.com/reset-ufc/crosgha/commit/52d872ae1e77d0149a93aa2885eeb20a63d6c938))
+* stream the JSON report and split each file into lines once ([9f3e3e9](https://github.com/reset-ufc/crosgha/commit/9f3e3e9c780a7fd4810617db64a00c503604baca)), closes [#220](https://github.com/reset-ufc/crosgha/issues/220)
+
+
+### Documentation
+
+* apply two blind reviews of the standards and guidance maps ([3931c42](https://github.com/reset-ufc/crosgha/commit/3931c428bbe31955acdcf7879b4d1387a9682f10))
+* count the OIDC rules and regenerate rule examples ([a6a8266](https://github.com/reset-ufc/crosgha/commit/a6a8266766e6ed4d3969e143bc10856e884fce4f))
+* cut repeated text and correct statements checked against the code ([14b0414](https://github.com/reset-ufc/crosgha/commit/14b04146c9531c54475e69333f9f63989d4ba3e2))
+* **guidance:** read GitHub's documentation again at 3307f9d ([e2b34e7](https://github.com/reset-ufc/crosgha/commit/e2b34e71a0e0d5ae3acadf66bfae2991ff86ccba))
+* **release:** give the recovery steps for a tag without a release ([3aa488b](https://github.com/reset-ufc/crosgha/commit/3aa488bf3754eb90e37cb0214d97b782d22540da)), closes [#225](https://github.com/reset-ufc/crosgha/issues/225)
+* **release:** write down the merge order around a release ([0696157](https://github.com/reset-ufc/crosgha/commit/0696157f1d1795fe22ec0eefdf49e3fb85a80850)), closes [#225](https://github.com/reset-ufc/crosgha/issues/225)
+* **rules:** clarify how runner labels are read ([df583be](https://github.com/reset-ufc/crosgha/commit/df583be5dafa11b4efd3672b7b5d51167183a26e))
+* **rules:** correct what happens to an untyped workflow_call input ([f6814bb](https://github.com/reset-ufc/crosgha/commit/f6814bb671acbc64a554912e34d62d3617e49aed))
+* **rules:** document privileged-container and update rule counts ([3179726](https://github.com/reset-ufc/crosgha/commit/31797269e75d15ef7c747aba542d677024f72c60)), closes [#212](https://github.com/reset-ufc/crosgha/issues/212)
+* **rules:** fix the broken links of the credential cache check ([8b90783](https://github.com/reset-ufc/crosgha/commit/8b90783798893597686bf833e7d274b63984e482))
+* **rules:** remove trailing spaces from the correctness list ([c6b6732](https://github.com/reset-ufc/crosgha/commit/c6b67329fdbf335abe130183f0f77e332917da87))
+* **rules:** restore the paragraph breaks of schema-validity ([a5e0807](https://github.com/reset-ufc/crosgha/commit/a5e08070482b2c3164fdf42d4121f191a5892085)), closes [#196](https://github.com/reset-ufc/crosgha/issues/196)
+* **rules:** show a blocking egress policy as the compliant example ([8251bb9](https://github.com/reset-ufc/crosgha/commit/8251bb975487c376a54f327c1338f6958a10274d)), closes [#213](https://github.com/reset-ufc/crosgha/issues/213)
+* **specs:** add the issues found against the standards to the backlog ([c91cf70](https://github.com/reset-ufc/crosgha/commit/c91cf701e9504d4a1d9da020eabb773fd2a35b81))
+* **specs:** order the backlog by fixes, security, and supply chain ([b726e8a](https://github.com/reset-ufc/crosgha/commit/b726e8a510dd9c7b25560fdd57d0d7396bed0478))
+* **standards:** map OWASP, SLSA, OpenSSF, and CIS recommendations to rules ([078b092](https://github.com/reset-ufc/crosgha/commit/078b092ce42907c483011bc9bc68c6dfba6e7ce8))
+* write down the merge order around a release ([db96a35](https://github.com/reset-ufc/crosgha/commit/db96a35aab116ee90a76ca2f4225a9a2edaa1cc5))
+
 ## [0.26.3](https://github.com/reset-ufc/crosgha/compare/v0.26.2...v0.26.3) (2026-12-03)
 
 
