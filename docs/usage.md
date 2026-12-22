@@ -51,8 +51,9 @@ that can read them. `--offline` and `--fix` reject them before any request.
 - The ref is resolved to a commit first, and every file is read at that SHA, which the report names
   (`owner/repo@<sha>:.github/workflows/ci.yml`).
 - Workflows directly in `.github/workflows`, the root action, local actions they call ([Actions](#actions)), and the
-  repository rules (`missing-release-cooldown`, `missing-security-tooling`, `repo-org-settings`) report what a local
-  clone of that commit reports; repository-wide findings go on the first workflow.
+  repository rules (`missing-release-cooldown`, `unlocked-action`, `missing-security-tooling`, `repo-org-settings`,
+  `workflow-run-chain`) report what a local clone of that commit reports; repository-wide findings go on the first
+  workflow.
 - Config uses the repository's own `crosgha.yml` or `zizmor.yml`, at its root or in `.github`, in the order of
   [Config file](configuration.md#config-file). `--config` (or its variables) and `--no-config` work as for local
   inputs. In a run with several inputs, each local and remote input uses its own repository's config.
@@ -76,7 +77,10 @@ Request cost per remote repository, before online rules (`--no-online-audits` sk
 | 0 or 1 | the config file found (none with `--config` or `--no-config`) |
 | 1 per file | each action metadata file found: the root `action.yml` and each local action reached |
 | 0 to 2 | `.github/dependabot.yml` and `.yaml`, when they exist and `missing-release-cooldown` runs (`pedantic`) |
+| 0 or 1 | `.github/workflows/actions.lock`, when it exists (`unlocked-action`) |
 | 0 or 1 | the Actions settings for `repo-org-settings` (`pedantic`, online rules enabled) |
+| 0 or 1 | the `CODEOWNERS` file, when there is one (`missing-security-tooling`, `auditor`) |
+| 0 to 5 | for `missing-security-tooling` (`auditor`, online rules enabled): 1 to ask whether GitHub's secret scanning is on and, when the repository has no `SECURITY.md`, 1 to 4 to look for one in the owner's `.github` repository |
 
 A repository with 5 workflows, a root action, two local actions, a `zizmor.yml`, and a Dependabot config costs 12
 requests at `--persona pedantic`: 1 + 1 + 5 + 1 + 3 + 1. That count excludes `repo-org-settings` and the online rules.

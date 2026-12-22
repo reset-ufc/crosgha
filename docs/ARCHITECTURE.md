@@ -96,7 +96,7 @@ composite action's `inputs` as untrusted, as zizmor does.
 | Workflow | `fn(&Workflow) -> Result<Vec<Finding>, String>` | `REGISTRY` |
 | Configurable | `fn(&Workflow, Options) -> Result<Vec<Finding>, String>` with its `rules.<id>.config` | `CONFIGURABLE` |
 | Online | `fn(&Workflow, &GitHub, Options) -> Result<Vec<Finding>, String>` | `ONLINE`; runs only with a token |
-| Repository | `fn(&dyn Tree, bool, Options) -> Result<Vec<Located>, String>` for a repository with a `.github` directory, local or remote; a `LocalTree` serves the sources already read, a `RemoteTree` the cached API answers, so no file is read twice | `REPOSITORY`; `repo-org-settings` also needs `--repository` for local inputs, and checks a remote input's own repository |
+| Repository | `fn(&dyn Tree, bool, Options) -> Result<Vec<Located>, String>` for a repository with a `.github` directory, local or remote; a `LocalTree` serves the sources already read, a `RemoteTree` the cached API answers, so no file is read twice | `REPOSITORY` (`missing-release-cooldown`, `unlocked-action`). The others need more input, so `detect_repository` and `detect_settings` call them directly: `missing-security-tooling` takes API answers, `workflow-run-chain` the workflows already parsed, and `repo-org-settings` the repository name, which is `--repository` for local inputs and the repository itself for a remote one |
 
 Checks that state github.com facts (retired hosted-runner images and service shutdowns in
 `removed-feature`, and `retired-runtime`) sit in the `HOSTED` table and are
@@ -179,7 +179,8 @@ that needed that answer; every other finding is reported in every format, and ea
 named once on stderr. The scan is incomplete, so it exits 2 and `--fix` writes nothing: a CI gate must
 not pass on checks that never ran. `repo-org-settings` is the exception: reading Actions settings needs
 the Administration (read) permission, which `GITHUB_TOKEN` cannot be granted, so a 403 or 404 there
-skips that rule with a warning and leaves the exit status to the findings.
+skips that rule with a warning and leaves the exit status to the findings. A refused read of GitHub's
+secret scanning state counts as unknown, so `missing-security-tooling` decides from the workflows alone.
 
 ## GitHub Action path
 
@@ -220,8 +221,8 @@ and the GraphQL auto-merge mutation).
 | `tests/fix.rs` | `--fix`: verified writes, rejected fixes, line breaks, BOMs, symlinks, and a file edited during the scan. |
 | `tests/config.rs` | Config discovery (local and remote, in the same order), per-input configs, ignores, and schema errors. |
 | `tests/report.rs` | Every report format and the rule catalog. |
-| `tests/repository.rs` | Repository rules: Dependabot cooldown, security tooling, local actions, and github.com-only rules. Every `tests/fixtures/repos/` repository, served by the fake GitHub API (`tests/common`) at one commit, must report exactly what its local copy reports, also from a truncated tree. |
+| `tests/repository.rs` | Repository rules: Dependabot cooldown, security tooling, code owners and security policy, the workflow lockfile, and `workflow_run` chains. Also local actions, calls to local reusable workflows, and github.com-only rules. Every `tests/fixtures/repos/` repository, served by the fake GitHub API (`tests/common`) at one commit, must report exactly what its local copy reports, also from a truncated tree. |
 | `tests/migrate.rs`, `tests/hook.rs` | `migrate` on workflows and repositories; `hook install` and `uninstall` in scratch git repositories. |
 | `tests/follow.rs` | `--follow-actions` against the fake GitHub API (`tests/fixtures/follow/`): chains through composite actions, a cycle, `action.yaml`-only actions, JavaScript and Docker metadata, ignores on the scanned line and in the config, every format, a remote input, the depth limit, failed reads and rate limits, exact requests, and preconditions. `CROSGHA_TEST_HOSTED` (debug builds only) runs the github.com-only checks against the fake host. |
-| `tests/action.rs` | `action/entrypoint.sh` with a runner environment against a local release server: verified install, SARIF and outputs, a tampered checksum, `fail-on-no-inputs`, and `follow-actions` against the fake GitHub API. |
+| `tests/action.rs` | `action/entrypoint.sh` with a runner environment against a local release server: verified install, SARIF and outputs, a tampered checksum, `fail-on-no-inputs`, and `follow-actions` against the fake GitHub API; the fix pull request and auto-merge against a local bare repository and a stand-in for the GitHub API. |
 | `tests/install.rs` | `install.sh` piped into `sh` against the same local release server: the latest release on the user's `PATH`, in-place upgrades, a tampered or missing release, a binary that cannot run, plain HTTP only for a loopback origin, and platforms without a release binary. |

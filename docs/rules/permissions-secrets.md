@@ -1,9 +1,9 @@
 # Permissions and secrets
 
-These ten rules limit what a workflow can do with the `GITHUB_TOKEN` it is given and with the secrets it can read.
-Four of them read `permissions`, two read `env` and the expressions that reach `secrets`, one reads `secrets` on
-reusable workflow calls, two read the steps and containers that hand credentials to something else, and one reads the
-`options` of a container for `--privileged`.
+These twelve rules limit what a workflow can do with the `GITHUB_TOKEN` it is given and with the secrets it can read.
+Five of them read `permissions`, two read `env` and the expressions that reach `secrets`, one reads `secrets` on
+reusable workflow calls, two read the steps and containers that hand credentials to something else, one reads the keys
+of cloud logins, and one reads the `options` of a container for `--privileged`.
 
 ## `excessive-permissions`
 
@@ -184,7 +184,7 @@ Containers should not run with `--privileged` in `options`, which gives them eve
 
 | Severity | Persona | Scope | Fix | Equivalent in |
 |---|---|---|---|---|
-| warning (note on a hosted runner) | auditor | workflow | none | none |
+| warning (note without the `self-hosted` label) | auditor | workflow | none | none |
 
 **What it reports.** `--privileged` set to true in `jobs.<id>.container.options` and in `jobs.<id>.services.<id>.options`.
 The bare flag counts, and so does `--privileged=` with a value that `strconv.ParseBool` reads as true: `1`, `t`, `T`,
@@ -336,8 +336,8 @@ quotes keep `$NAME` literal, so `'$NAME'` is not reported, while `'${{ secrets.N
 } >> .env` or `(...) | gpg`; a group that no redirect or pipe sends elsewhere is reported. A group that cannot be paired
 with certainty, such as one around a `case`, is not reported. Not reported either: a redirect of stdout to a file (`>
 "$GITHUB_OUTPUT"`, `> file`), a pipe (`| docker login`), a `::add-mask::` argument, and output of a command
-substitution. `>&2` and `/dev/stderr` reach the log, so they are reported. `secrets.GITHUB_TOKEN` is not reported here,
-because `readability` reports it in step values.
+substitution. `>&2` and `/dev/stderr` reach the log, so they are reported. A script that prints
+`secrets.GITHUB_TOKEN` is not reported here, because `readability` reports that secret in step values.
 
 A `fromJSON` call that parses one named secret is reported in any string, in any casing and in property or index syntax:
 `fromJSON(secrets.NAME).key` or `fromJSON(secrets['NAME'])`. GitHub advises against structured data as a secret, because
@@ -703,7 +703,7 @@ mint an OIDC token") or when any trigger outsiders control is present ("OIDC tok
 control"). A job-level `id-token: write` is reported only when one of those triggers is present. The triggers are
 `fork`, `watch`, `issues`, `issue_comment`, `discussion`, `discussion_comment`, `pull_request_target`,
 `pull_request_review`, `pull_request_review_comment`, and `workflow_run`. Any other scope, and `id-token: read`, is not
-reported.
+reported. `write-all` also grants `id-token: write`; [`excessive-permissions`](#excessive-permissions) reports it.
 
 **Why it matters.** GitHub
 [describes](https://docs.github.com/en/actions/concepts/security/openid-connect) the OIDC token as short-lived

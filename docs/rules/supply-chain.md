@@ -721,7 +721,7 @@ jobs:
 
 This rule queries the GitHub API, so it is skipped with `--offline`; the test fixture
 [`known-vulnerable-action.before.yml`](https://github.com/reset-ufc/crosgha/blob/master/tests/fixtures/online/known-vulnerable-action.before.yml)
-and its fake API answers show the two findings it reports for `@v35` and `@v4.0.0`.
+and its fake API answers show the three findings it reports: for `@v35`, for a SHA commented `# v35.0.0`, and for `@v4.0.0`.
 
 Compliant:
 
@@ -1028,7 +1028,7 @@ note[missing-release-cooldown]: cooldown of 3 day(s) (Dependabot's default) is b
   = help: Dependabot updates should wait for a minimum release age.
   = note: same as zizmor: dependabot-cooldown
 
-Checked 1 workflow file: 10 findings (10 notes).
+Checked 1 workflow file: 14 findings (14 notes).
 ```
 
 Compliant, from `tests/fixtures/repos/hardened/.github/dependabot.yml`:

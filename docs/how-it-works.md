@@ -43,9 +43,9 @@ Each rule has one of three scopes:
 
 | Scope | What it reads | Count |
 |---|---|---|
-| `workflow` | One workflow or action file: triggers, jobs, steps, `uses` lines, scripts | 43 |
-| `repository` | The repository around the scanned files, such as `.github/dependabot.yml` and the security workflows it runs | 3 |
-| `online` | The GitHub API: advisories, tags, archived repositories, Actions settings | 5 |
+| `workflow` | One workflow or action file: triggers, jobs, steps, `uses` lines, scripts | 54 |
+| `repository` | The repository around the scanned files, such as `.github/dependabot.yml`, `CODEOWNERS`, the workflow lockfile, and how its workflows chain; `repo-org-settings` reads the Actions settings through the API | 5 |
+| `online` | The GitHub API: advisories, releases, tags, commits, archived repositories | 5 |
 
 Online rules need a token; see [Online rules](configuration.md#online-rules). `--offline` turns them off, and
 `--no-online-audits` skips the online rules while leaving the rest. A failed API call skips only the checks that needed
@@ -262,7 +262,7 @@ $ crosgha --offline --persona pedantic -f sarif .github/workflows/build.yml
             "text": "job `build`, step 1: checkout retains credentials for later steps"
           },
           "ruleId": "persist-credentials",
-          "ruleIndex": 18
+          "ruleIndex": 28
         }
       ],
       "tool": {
