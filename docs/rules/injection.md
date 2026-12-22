@@ -99,7 +99,7 @@ the script, so `${{ inputs.v == 'x' && 'a' || 'b' }}` and `${{ inputs.v != '' }}
 ([workflow-dispatch.ts](https://github.com/actions/languageservices/blob/4043eda158e16579cc5fb1b0b07a4bce2a76f0b5/workflow-parser/src/model/converter/workflow-dispatch.ts#L46)).
 A `workflow_call` input with no `type` is not reported, because GitHub's schema requires one
 ([workflow-v1.0.json](https://github.com/actions/languageservices/blob/8e5973b4c9a14ebd526a44799823ac168dbcd291/workflow-parser/src/workflow-v1.0.json))
-and refuses the workflow. An input is not reported when one of its declarations gives another type, or when its type is
+and [`schema-validity`](correctness.md#schema-validity) reports it. An input is not reported when one of its declarations gives another type, or when its type is
 `boolean`, `number`, `choice`, or `environment`. An expression that reads an untrusted context is left to
 [`script-injection`](#script-injection), so one expression gets one finding. A value passed through `env` is not
 reported.
