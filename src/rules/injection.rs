@@ -184,8 +184,10 @@ pub const WORKFLOW_INPUT_INJECTION: Rule = Rule {
 };
 
 /// Input names of `on.workflow_dispatch.inputs` and `on.workflow_call.inputs`, lowercased, each with
-/// whether every declaration of it is `type: string`. A missing `type` counts as not string, since
-/// GitHub's pages do not say what it defaults to.
+/// whether every declaration of it is `type: string`. A `workflow_dispatch` input with no `type` is a
+/// string, as GitHub's parser defaults it
+/// (https://github.com/actions/languageservices/blob/4043eda158e16579cc5fb1b0b07a4bce2a76f0b5/workflow-parser/src/model/converter/workflow-dispatch.ts#L46).
+/// A `workflow_call` input needs a `type`, so one without it is left to schema checks.
 fn string_inputs(workflow: &Workflow) -> BTreeMap<String, bool> {
     let mut inputs: BTreeMap<String, bool> = BTreeMap::new();
     for trigger in common::triggers(workflow) {
@@ -200,7 +202,10 @@ fn string_inputs(workflow: &Workflow) -> BTreeMap<String, bool> {
             let Some(name) = name.as_str() else {
                 continue;
             };
-            let string = declaration.get("type").and_then(Value::as_str) == Some("string");
+            let string = match declaration.get("type").and_then(Value::as_str) {
+                Some(kind) => kind == "string",
+                None => trigger.name == "workflow_dispatch",
+            };
             inputs
                 .entry(name.to_ascii_lowercase())
                 .and_modify(|all| *all &= string)
