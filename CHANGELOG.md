@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.28.0](https://github.com/reset-ufc/crosgha/compare/v0.27.0...v0.28.0) (2026-12-22)
+
+
+### Added
+
+* **rules:** accept more secret and workflow scanners ([af4af06](https://github.com/reset-ufc/crosgha/commit/af4af06c07aa57d922ded57b13c82632cd839875))
+* **rules:** look for secret, license, and workflow scanners ([ec1c22a](https://github.com/reset-ufc/crosgha/commit/ec1c22aabd23dd9e0a0e0f39eba78487fd0e6438))
+* **rules:** look for secret, license, and workflow scanners ([ae54842](https://github.com/reset-ufc/crosgha/commit/ae5484257798839e55b5ad488feac5bcd36acbd3)), closes [#221](https://github.com/reset-ufc/crosgha/issues/221)
+* **rules:** report a missing SECURITY.md and code owners for workflows ([5297a9e](https://github.com/reset-ufc/crosgha/commit/5297a9e42ac54582a7344d4c9785fc0e2d9decf6))
+* **rules:** report a missing SECURITY.md and code owners for workflows ([94f5bb7](https://github.com/reset-ufc/crosgha/commit/94f5bb7c0b42785da8ab7439367e979362ad6b55)), closes [#219](https://github.com/reset-ufc/crosgha/issues/219)
+* **rules:** report lockfile entries missing for workflow actions ([ba001e6](https://github.com/reset-ufc/crosgha/commit/ba001e6cd89ceffd50fbaeeb2cb9eb6abe517509))
+* **rules:** report lockfile entries missing for workflow actions ([a5b6150](https://github.com/reset-ufc/crosgha/commit/a5b61506d8e95fdea9bef7b6f3a1a85b5632fb3d)), closes [#201](https://github.com/reset-ufc/crosgha/issues/201)
+* **rules:** report unprotected deployments and unchecked auto-merge ([1d6a868](https://github.com/reset-ufc/crosgha/commit/1d6a868ffa79ebef40040e029e2439bb6546b402)), closes [#218](https://github.com/reset-ufc/crosgha/issues/218)
+* **rules:** report unprotected deployments and unchecked auto-merge ([94f8b2d](https://github.com/reset-ufc/crosgha/commit/94f8b2dd099a41b94d198bd603027043a398324e)), closes [#218](https://github.com/reset-ufc/crosgha/issues/218)
+* **rules:** report unprotected deployments and unchecked auto-merge ([e0317e5](https://github.com/reset-ufc/crosgha/commit/e0317e52aeeca1b86eb97e32ca30b75bd58593da)), closes [#218](https://github.com/reset-ufc/crosgha/issues/218)
+
+
+### Fixed
+
+* **cli:** read files on one core in the musl binary ([3957de5](https://github.com/reset-ufc/crosgha/commit/3957de5f59c393c2e033aeb989128be3dc6fd05b))
+* **cli:** read files on one core in the musl binary ([edeb811](https://github.com/reset-ufc/crosgha/commit/edeb81125651917f06d6aaf778c57f99edf533e5)), closes [#220](https://github.com/reset-ufc/crosgha/issues/220)
+* **rules:** bound the code owners matcher and correct the docs ([0b1ed7a](https://github.com/reset-ufc/crosgha/commit/0b1ed7ac47ef407f50009d1620950715fcd684c1)), closes [#219](https://github.com/reset-ufc/crosgha/issues/219)
+* **rules:** count a run step whose program is an expression as a scanner ([565d9cf](https://github.com/reset-ufc/crosgha/commit/565d9cf214b6b0796384a256fbfade9f13647176))
+* **rules:** name the workflow's list and encode lockfile refs ([121ea7e](https://github.com/reset-ufc/crosgha/commit/121ea7ee271714e66e42c7694fabf4ff40990d1c)), closes [#201](https://github.com/reset-ufc/crosgha/issues/201)
+* **rules:** read scanner calls behind options and correct the docs ([2fd881f](https://github.com/reset-ufc/crosgha/commit/2fd881f700d2945f225662c7d49fd2f6de92198e))
+
 ## [0.27.0](https://github.com/reset-ufc/crosgha/compare/v0.26.3...v0.27.0) (2026-12-22)
 
 
