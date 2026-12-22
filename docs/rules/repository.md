@@ -7,96 +7,72 @@ setting.
 
 ## `missing-security-tooling`
 
-Repositories should have a SECURITY.md and code owners, update dependencies, and run code, dependency, secret, license, and workflow scanners.
+Repositories should have a SECURITY.md and code owners, update dependencies, and run code, dependency, secret, license,
+and workflow scanners.
 
 | Severity | Persona | Scope | Fix | Equivalent in |
 |---|---|---|---|---|
 | note | auditor | repository | none | none |
 
-**What it reports.** One note per missing piece:
+**What it reports.** One finding per missing piece:
 
-- no update config: `.github/dependabot.yml` or `.yaml`, `.renovaterc`, or a `renovate.json` (also with `.jsonc` or
-  `.json5`), in `.github` or at the root. The rule checks that the file exists, not what it sets;
-- no step of the `.github/workflows/*.yml` and `*.yaml` files runs CodeQL, dependency review, or OpenSSF Scorecard;
-- no secret scanner step, and GitHub's secret scanning is not enabled (see below);
-- no workflow scanner step, and no scanner of the other kinds, in a repository with a workflow file;
-- a dependency review step sets no license input (see below);
-- a CodeQL `init` step names no `actions` language (see below);
-- no SECURITY.md, and no code owners for `.github/workflows` (see the policy notes below).
+- **Dependency updates:** no `.github/dependabot.yml` or `.yaml`, `.renovaterc`, or `renovate.json`,
+  `.github/renovate.json`, or `.renovaterc.json` (also with the extensions `.jsonc` and `.json5`). What the file sets is
+  not read.
+- **Scanners:** no step of the `.github/workflows/*.yml` and `*.yaml` files runs a scanner of one of the five kinds in
+  the table below, one finding per kind. A repository without workflows gets no finding about the last two kinds.
+- **License check:** the dependency review runs, but no step of it sets `allow-licenses`, `deny-licenses`, or
+  `config-file`. The config file is not read.
+- **CodeQL for workflows:** CodeQL runs, but the `languages` of every `github/codeql-action/init` step leave out
+  `actions`. A list that comes from the job's matrix is read. Without the input, or with another expression, nothing is
+  reported, because CodeQL can then detect the language itself.
+- **Policy files:** no `SECURITY.md`, or no code owner for the workflows.
 
-A repository with no workflow file gets no secret scanner note and no workflow scanner note.
-
-A step runs a scanner when its `uses:` names one of the actions below, matched without case and with the exact owner and
-name, or when a `run` step starts one of the CLIs below. A comment, an `echo`, or a run of `--version`, `--help`, `-V`,
-or `-h` does not count.
-
-| Scanner | `uses:` actions | `run` step starts |
+| Kind | Actions | Commands |
 |---|---|---|
-| CodeQL | `github/codeql-action/analyze` | none |
-| Dependency review | `actions/dependency-review-action` | none |
-| OpenSSF Scorecard | `ossf/scorecard-action` | none |
-| Secret scanner | `gitleaks/gitleaks-action`, its old name `zricethezav/gitleaks-action`, `gacts/gitleaks`, `trufflesecurity/trufflehog`, `GitGuardian/ggshield-action`, and Super-Linter (`super-linter/super-linter` or `github/super-linter`, with or without `/slim`) unless its `VALIDATE_GITLEAKS` is `false` | `gitleaks git`, `dir`, `detect`, or `protect`; `trufflehog git`, `github`, or `filesystem` |
-| Workflow scanner | `zizmorcore/zizmor-action`, `raven-actions/actionlint`, `reviewdog/action-actionlint`, `devops-actions/actionlint`, `docker://rhysd/actionlint` (with a tag or a digest), `reset-ufc/crosgha` (crosgha's own Action), `synacktiv/action-octoscan`, `boostsecurityio/poutine-action`, and Super-Linter (`super-linter/super-linter` or `github/super-linter`, with or without `/slim`) unless both `VALIDATE_GITHUB_ACTIONS` and `VALIDATE_GITHUB_ACTIONS_ZIZMOR` are `false` | `zizmor`, `actionlint`, or `crosgha`, with any arguments except the version and help flags; `ghalint run` or `run-action`; `poutine analyze_local`; `octoscan scan`. Each also counts through `uvx zizmor` (with or without `@version`), `pipx run`, `uv tool run`, or `uv run` |
+| CodeQL | `github/codeql-action/analyze` | |
+| Dependency review | `actions/dependency-review-action` | |
+| OpenSSF Scorecard | `ossf/scorecard-action` | |
+| Secret scanner | `gitleaks/gitleaks-action`, `zricethezav/gitleaks-action`, `gacts/gitleaks`, `trufflesecurity/trufflehog`, `GitGuardian/ggshield-action`, Super-Linter | `gitleaks git`, `dir`, `detect`, or `protect`; `trufflehog git`, `github`, or `filesystem` |
+| Workflow scanner | `reset-ufc/crosgha`, `zizmorcore/zizmor-action`, `raven-actions/actionlint`, `reviewdog/action-actionlint`, `devops-actions/actionlint`, `docker://rhysd/actionlint`, `synacktiv/action-octoscan`, `boostsecurityio/poutine-action`, Super-Linter | `crosgha`, `zizmor`, `actionlint`, `ghalint run` or `run-action`, `poutine analyze_local`, `octoscan scan` |
 
-A `run` step whose program is an expression counts for a CLI when the expression's text names that CLI, ignoring case,
-as in `${{ steps.get_actionlint.outputs.executable }} -color`.
+Action names are read without case. A command also counts through `uvx`, `uv tool run`, `uv run`, or `pipx run`, and
+through an expression that names it, such as `${{ steps.get_actionlint.outputs.executable }}`. A command that only
+prints its version or help does not count. Super-Linter is `super-linter/super-linter` or its old name
+`github/super-linter`, with or without `/slim`. It does not count as a secret scanner when `VALIDATE_GITLEAKS` is
+`false`, or as a workflow scanner when both `VALIDATE_GITHUB_ACTIONS` and `VALIDATE_GITHUB_ACTIONS_ZIZMOR` are. Its
+version is not checked, so an old release counts even if it did not include these scanners yet. The source of each entry
+is cited in [`src/rules/repository.rs`](https://github.com/reset-ufc/crosgha/blob/master/src/rules/repository.rs).
 
-Not recognized: a `docker run` of a scanner image, since no helper reads its arguments; FOSSA; and
-`cargo deny check licenses`, which checks Rust dependencies, not a dependency review. Super-Linter's versions are not
-checked, so an older release counts as its current one.
+GitHub's own secret scanning replaces a secret scanner when the API reports it enabled. The scan asks for it only with a
+token and a known repository (`--repository`, or a remote input), and GitHub answers only to an admin or a security
+manager of the repository. Otherwise the workflows alone decide.
 
-The sources of the lists are the READMEs and CLI pages of each tool, read at these commits:
+Not recognized: a scanner that another action or a reusable workflow calls, `docker run` of a scanner image, CodeQL's
+default setup, which has no workflow file, MegaLinter, whose configuration selects the scanners, and license scanners
+other than the dependency review.
 
-- gitleaks-action, with the old name at its README line 15: [README](https://github.com/gitleaks/gitleaks-action/blob/bcfb9cce635345aac9996cedc19b2de8e01b894f/README.md#L40);
-- gacts/gitleaks: [README](https://github.com/gacts/gitleaks/blob/1a456184353648d3c8ccab6453fee4355b53759b/README.md#L70);
-- ggshield-action: [README](https://github.com/GitGuardian/ggshield-action/blob/60b8b0ad58c307757756e0aa127e23170ef73c2f/README.md#L41);
-- trufflehog: [README](https://github.com/trufflesecurity/trufflehog/blob/385835b6f32f402592a6093a1bee8c8982784562/README.md#L755), with its CLI at [#L188](https://github.com/trufflesecurity/trufflehog/blob/385835b6f32f402592a6093a1bee8c8982784562/README.md#L188);
-- gitleaks CLI: [`detect` and `protect` deprecated since v8.19.0](https://github.com/gitleaks/gitleaks/blob/5f6ec56cfa6f8c67648d863582c7ae2f206d5c1c/README.md#L168), [`git`](https://github.com/gitleaks/gitleaks/blob/5f6ec56cfa6f8c67648d863582c7ae2f206d5c1c/README.md#L179), and [`dir`](https://github.com/gitleaks/gitleaks/blob/5f6ec56cfa6f8c67648d863582c7ae2f206d5c1c/README.md#L184);
-- Super-Linter: [uses](https://github.com/super-linter/super-linter/blob/1852d65d9b4e8a34bf7f290522253b84def5898e/README.md#L190), [slim image](https://github.com/super-linter/super-linter/blob/1852d65d9b4e8a34bf7f290522253b84def5898e/README.md#L236), and [variables](https://github.com/super-linter/super-linter/blob/1852d65d9b4e8a34bf7f290522253b84def5898e/README.md#L429), which default to `true`; its old name `github/super-linter` is a fork that its [README](https://github.com/github/super-linter/blob/ecccb5e80af583b5e3d19585e7aba30a221dfbeb/README.md) says "might not be current";
-- zizmor-action: [README](https://github.com/zizmorcore/zizmor-action/blob/3fad594c7b9a736b2a222eb753c7167a64c6b04b/README.md#L98);
-- actionlint: [raven-actions](https://github.com/raven-actions/actionlint/blob/b2c081142d48083ced1b35912160cab58b91b816/README.md#L36), [reviewdog](https://github.com/reviewdog/action-actionlint/blob/20d7a256290ad9a886a9dee5bc8e5f2b0d094666/README.md#L40) (default branch, `uses:` at line 40), [devops-actions](https://github.com/devops-actions/actionlint/blob/5abb0edcebb980cbaeaa7f753d52e903f6ed1866/README.md#L42), [Docker image](https://github.com/rhysd/actionlint/blob/011a6d15e749bb3f2d771eed9c7aa0e7e3e10ee7/docs/usage.md#L251), and [CLI](https://github.com/rhysd/actionlint/blob/011a6d15e749bb3f2d771eed9c7aa0e7e3e10ee7/docs/usage.md#L8);
-- octoscan: [action](https://github.com/synacktiv/action-octoscan/blob/8240435152eb820d7e730de80414b90bb9f20a5b/README.md#L66) and [CLI](https://github.com/synacktiv/octoscan/blob/e14a93f2a9a9527c39cc903d4eff1bb8e0459eaa/README.md#L48);
-- poutine: [action](https://github.com/boostsecurityio/poutine-action/blob/badd750a259150be3b8b00823ad60849d539b96d/action.yml#L22) and [CLI](https://github.com/boostsecurityio/poutine/blob/5816b278bdf32f83d6d0983c7758808d02c48ad0/README.md#L93);
-- ghalint: [CLI](https://github.com/suzuki-shunsuke/ghalint/blob/62adc8cd659b6976c31f813051f562109aaf220c/README.md#L9);
-- zizmor: [CLI](https://github.com/zizmorcore/zizmor/blob/cb7d0e4035c43ead75fef24cd84e40cf7c92422f/docs/quickstart.md#L30) and [`uvx zizmor`](https://github.com/zizmorcore/zizmor/blob/cb7d0e4035c43ead75fef24cd84e40cf7c92422f/docs/installation.md#L45);
-- uv: [`uvx` and `uv tool run`](https://github.com/astral-sh/uv/blob/cf84444f465fa1ecef4506859e348a96eb4df7f7/docs/guides/tools.md#L15) and [`uv run`](https://github.com/astral-sh/uv/blob/cf84444f465fa1ecef4506859e348a96eb4df7f7/docs/concepts/projects/run.md#L5);
-- pipx: [`pipx run`](https://github.com/pypa/pipx/blob/0804e40807c333b5fac3a3432747054ae26eed91/docs/README.md#L91);
-- crosgha: [action name](https://github.com/reset-ufc/crosgha/blob/162d1023c7b0d60ce7258f78c38481e4dc7e2b2a/action.yml#L1) and [README](https://github.com/reset-ufc/crosgha/blob/162d1023c7b0d60ce7258f78c38481e4dc7e2b2a/README.md#L33).
+The `SECURITY.md` finding is reported when none exists in `.github`, the root, or `docs`, in any letter case. With a
+token and a known repository (`--repository`, or a remote input), the owner's `.github` repository can supply one, if it
+is public. A failed API read reports nothing about it. Offline, that default is not read, and the message says so.
 
-MegaLinter is not listed. Its flavor and configuration decide which scanners run, and the workflow does not show that.
+The code owner finding is reported when no `CODEOWNERS` line gives an owner to a file in `.github/workflows`. The scan
+reads the first `CODEOWNERS` file that it finds in `.github`, the root, or `docs`, and a file over 3 MB counts as having
+no owners. A line it does not model (a leading `!`, a `[ ]`, a backslash, or a word that is neither an owner nor a
+comment) makes it report nothing about code owners. A repository without workflows does not get this finding.
 
-**Policy notes.** The SECURITY.md note is reported when no `SECURITY.md` exists in `.github`, the root, or `docs`, in
-any letter case. With a token and a known repository (`--repository`, or a remote input), the owner's `.github`
-repository can supply one, if it is public. A failed API read reports nothing about it. Offline, that default is not
-read, and the message says so. The code owners note is reported when no `CODEOWNERS` line gives an owner to a file in
-`.github/workflows`. The scan reads the first `CODEOWNERS` file in `.github`, the root, or `docs`; a file over 3 MB
-counts as having no owners, and a line the matcher does not model makes it report nothing about code owners.
-
-**Secret scanning and license and CodeQL details.** GitHub's secret scanning counts when the API reports it enabled:
-`security_and_analysis.secret_scanning.status` of `GET /repos/{owner}/{repo}` is `enabled`. GitHub sends that block only
-to an admin or a security manager ([REST description, `Get a repository`](https://github.com/github/rest-api-
-description/blob/71ca417c7b4469e6f3a3ab376751ba48e3dd1985/descriptions/api.github.com/api.github.com.yaml#L53360)). The
-read runs for `--repository` and for remote inputs, and not with `--offline` or `--no-online-audits`. Without a token,
-or when the block is missing, the files alone decide. A local input needs `--repository` for the read, as `repo-org-
-settings` does.
-
-A dependency review step counts as a license scan when it sets `allow-licenses`, `deny-licenses`, or `config-file` to a
-value. The rule does not read the config file, so it accepts the input. A review step with none of them gets the note.
-
-A CodeQL `init` step covers workflows when its `languages` names `actions`, which is the identifier in [GitHub's
-table](https://github.com/github/docs/blob/c31498743de93403add24bf4f5ffcfe7812433c4/data/reusables/code-scanning/codeql-
-language-identifiers-table.md#L6). It also covers workflows when the file does not show the languages, since CodeQL then
-detects them, and a `${{ matrix.language }}` or another expression that the file does not resolve is not read. The note
-is reported when an analyze step exists and every `init` step names languages without `actions`. CodeQL's default setup
-has no workflow file, so the rule reports it as a missing CodeQL workflow.
+Apart from the update configs, the policy files, and the owner's `.github` repository, it reads nothing outside
+`.github/workflows`. Inline ignore comments and the config `ignore` entries do not apply to it, because its findings
+apply to the whole repository. Disable it with `rules.missing-security-tooling.disable`
+([configuration](../configuration.md#config-file)).
 
 **Why it matters.** Fares et al. (arXiv [2601.14455](https://arxiv.org/abs/2601.14455), hardening gap FGB-05) and
 StepSecurity's secure-repo checks cover these controls
-([`src/rules/repository.rs`](https://github.com/reset-ufc/crosgha/blob/master/src/rules/repository.rs)). The
-[standards mapping](../standards.md) lists the rows each note answers. A vulnerable dependency, a leaked secret, a
-license outside the policy, or a flaw in a workflow then has a scanner that runs before merge.
+([`src/rules/repository.rs`](https://github.com/reset-ufc/crosgha/blob/master/src/rules/repository.rs)). Each check
+catches a supply chain gap before merge: a vulnerable dependency, a code flaw, a leaked secret, a license outside the
+policy, a flaw in a workflow, or weak repository security practices.
 
-**Example.** The fixture is a repository with one workflow and no update config, policy files, or scanners:
+**Example.** The fixture is a repository with one workflow and no update config:
 
 ```
 .github/
@@ -117,58 +93,56 @@ jobs:
         run: make test
 ```
 
-Run on the fixture repository with `--offline --persona auditor`. The output has these eight notes, and the findings of
-the other rules are left out:
+Run on the fixture repository with `--offline --persona auditor` (findings of the other rules are left out):
 
 ```text
 note[missing-security-tooling]: repository has no automated dependency updates (Dependabot or Renovate)
- --> tests/fixtures/repos/missing-security-tooling/.github:1:1
+ --> ./.github:1:1
   = at: repository
   = help: Repositories should have a SECURITY.md and code owners, update dependencies, and run code, dependency, secret, license, and workflow scanners.
 
 note[missing-security-tooling]: repository has no CodeQL workflow
- --> tests/fixtures/repos/missing-security-tooling/.github:1:1
+ --> ./.github:1:1
   = at: repository
   = help: Repositories should have a SECURITY.md and code owners, update dependencies, and run code, dependency, secret, license, and workflow scanners.
 
 note[missing-security-tooling]: repository has no dependency review workflow
- --> tests/fixtures/repos/missing-security-tooling/.github:1:1
+ --> ./.github:1:1
   = at: repository
   = help: Repositories should have a SECURITY.md and code owners, update dependencies, and run code, dependency, secret, license, and workflow scanners.
 
 note[missing-security-tooling]: repository has no OpenSSF Scorecard workflow
- --> tests/fixtures/repos/missing-security-tooling/.github:1:1
+ --> ./.github:1:1
   = at: repository
   = help: Repositories should have a SECURITY.md and code owners, update dependencies, and run code, dependency, secret, license, and workflow scanners.
 
 note[missing-security-tooling]: repository has no secret scanner workflow
- --> tests/fixtures/repos/missing-security-tooling/.github:1:1
+ --> ./.github:1:1
   = at: repository
   = help: Repositories should have a SECURITY.md and code owners, update dependencies, and run code, dependency, secret, license, and workflow scanners.
 
 note[missing-security-tooling]: repository has no GitHub Actions scanner workflow
- --> tests/fixtures/repos/missing-security-tooling/.github:1:1
+ --> ./.github:1:1
   = at: repository
   = help: Repositories should have a SECURITY.md and code owners, update dependencies, and run code, dependency, secret, license, and workflow scanners.
 
 note[missing-security-tooling]: repository has no SECURITY.md (looked in .github, the root, and docs; the owner's .github repository was not read)
- --> tests/fixtures/repos/missing-security-tooling/.github:1:1
+ --> ./.github:1:1
   = at: repository
   = help: Repositories should have a SECURITY.md and code owners, update dependencies, and run code, dependency, secret, license, and workflow scanners.
 
 note[missing-security-tooling]: repository has no code owners for .github/workflows (looked in .github, the root, and docs)
- --> tests/fixtures/repos/missing-security-tooling/.github:1:1
+ --> ./.github:1:1
   = at: repository
   = help: Repositories should have a SECURITY.md and code owners, update dependencies, and run code, dependency, secret, license, and workflow scanners.
-
-Checked 1 workflow file: 14 findings (14 notes).
 ```
 
-Every finding points at the repository as a whole, so the location is the `.github` directory, at line 1.
+Every finding points at the repository as a whole, so the location is the `.github` directory, at line 1. The sample is
+the output offline. With a token, the SECURITY.md message names the owner's `.github` repository instead of saying it
+was not read.
 
 Compliant: the [hardened fixture](https://github.com/reset-ufc/crosgha/tree/master/tests/fixtures/repos/hardened) holds
-an update config, a SECURITY.md, a CODEOWNERS file, and one workflow file with a CodeQL, dependency review, Scorecard,
-secret scanner, and workflow scanner job. It reports no `missing-security-tooling` finding:
+an update config, a SECURITY.md, a CODEOWNERS file, and one workflow that runs the five scanners:
 
 ```
 .github/
@@ -179,11 +153,14 @@ secret scanner, and workflow scanner job. It reports no `missing-security-toolin
     └── security.yml
 ```
 
-**How to fix.** Add `.github/dependabot.yml` with one `updates` entry per ecosystem. Add `.github/SECURITY.md` and a
-`.github/CODEOWNERS` line for `.github/workflows`. Add a workflow that runs `github/codeql-action/init` and
-`github/codeql-action/analyze`, with `actions` in the `init` languages, `actions/dependency-review-action` with `allow-
-licenses` set, `ossf/scorecard-action`, a secret scanner such as `gitleaks/gitleaks-action`, and a workflow scanner such
-as `zizmorcore/zizmor-action`. `--fix` does not rewrite this finding because it creates no files.
+That repository reports no `missing-security-tooling` finding.
+
+**How to fix.** Add `.github/dependabot.yml` with one `updates` entry per ecosystem, and a workflow that runs
+`github/codeql-action/init`, with `actions` in its `languages`, and `github/codeql-action/analyze`,
+`actions/dependency-review-action` with a license list on pull requests, `ossf/scorecard-action`, a secret scanner, and
+a workflow scanner. Add `.github/SECURITY.md` with how to report a vulnerability, and `.github/CODEOWNERS` with a line
+such as `/.github/workflows/ @your-team`. GitHub requires each owner to have write access to the repository. `--fix`
+does not rewrite this finding because it creates no files.
 
 All fixtures for this rule: [examples](../rule-examples.md#missing-security-tooling).
 
@@ -230,10 +207,10 @@ Compliant:
 }
 ```
 
-**How to fix.** In the repository's Actions settings (Settings, Actions, General), set the default workflow permissions
-to `read` and leave the pull request approval setting off, which is what `can_approve_pull_request_reviews: false`
-means. `--fix` does not rewrite this finding because the setting lives on GitHub. To ignore a finding, see [ignoring
-findings](../configuration.md#ignoring-findings).
+**How to fix.** In the repository's Actions settings (Settings, Actions, General), set the default workflow
+permissions to `read` and leave the pull request approval setting off, which is what
+`can_approve_pull_request_reviews: false` means. `--fix` does not rewrite this finding because the setting lives on
+GitHub. To ignore a finding, see [ignoring findings](../configuration.md#ignoring-findings).
 
 All fixtures for this rule: [examples](../rule-examples.md#repo-org-settings).
 
@@ -259,10 +236,9 @@ checks their commits. Disable it with `rules.unlocked-action.disable` ([configur
 lockfile." ([workflow-dependency-lockfiles.md:30](https://github.com/github/docs/blob/44f009da482ef1470b37ffea456821014d892a1f/content/actions/concepts/security/workflow-dependency-lockfiles.md#L30))
 A step whose action has no lockfile entry is not covered by the lockfile's pinned commit.
 
-**How to fix.** Run [`gh actions-
-lock`](https://github.com/github/docs/blob/44f009da482ef1470b37ffea456821014d892a1f/content/actions/how-tos/secure-your-
-work/lock-workflow-dependencies.md) and commit the lockfile. `--fix` does not write it, because the tool resolves the
-commits online. To ignore a finding, see [ignoring findings](../configuration.md#ignoring-findings).
+**How to fix.** Run [`gh actions-lock`](https://github.com/github/docs/blob/44f009da482ef1470b37ffea456821014d892a1f/content/actions/how-tos/secure-your-work/lock-workflow-dependencies.md)
+and commit the lockfile. `--fix` does not write it, because the tool resolves the commits online. To ignore a finding,
+see [ignoring findings](../configuration.md#ignoring-findings).
 
 **Example.** The fixture repository `tests/fixtures/repos/unlocked-action` has a lockfile that lists two of the three
 actions of `ci.yml`. The step `actions/setup-node@v4` is reported. The test

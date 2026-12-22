@@ -70,7 +70,7 @@ fn missing_release_cooldown_and_missing_security_tooling_check_the_repository() 
     // Renovate reads `.renovaterc.json5`, so updates are automated.
     let mentioned = scan("mentioned-tooling");
     let tooling = diagnostics(&mentioned, "missing-security-tooling");
-    assert_eq!(tooling.len(), 5, "{mentioned}");
+    assert_eq!(tooling.len(), 7, "{mentioned}");
     assert!(
         !mentioned.contains("automated dependency updates"),
         "{mentioned}"
@@ -102,8 +102,6 @@ fn missing_release_cooldown_and_missing_security_tooling_check_the_repository() 
         !hardened.contains("[missing-security-tooling]"),
         "{hardened}"
     );
-    let other = scan("other-scanners");
-    assert!(!other.contains("[missing-security-tooling]"), "{other}");
 }
 
 /// Scans a copy of the fixture `repository` with the auditor persona and no API. `remove` deletes files, and
@@ -131,6 +129,65 @@ fn scan_copy(label: &str, repository: &str, remove: &[&str], write: &[(&str, &st
         String::from_utf8_lossy(&output.stderr)
     );
     String::from_utf8(output.stdout).unwrap()
+}
+
+/// Each step is the only one of its repository, so each form is recognized, or not, on its own.
+#[test]
+fn a_step_that_runs_a_scanner_closes_the_gap_of_its_kind() {
+    const NONE: &[&str] = &[];
+    const SECRET: &[&str] = &["secret scanner"];
+    const WORKFLOW: &[&str] = &["GitHub Actions scanner"];
+    const BOTH: &[&str] = &["secret scanner", "GitHub Actions scanner"];
+    let sha = "a".repeat(40);
+    let cases = [
+        ("uses: GitGuardian/ggshield-action@SHA", SECRET),
+        ("uses: zricethezav/gitleaks-action@SHA", SECRET),
+        (
+            "run: gitleaks --config .gitleaks.toml detect --redact",
+            SECRET,
+        ),
+        ("run: trufflehog github --org example", SECRET),
+        ("run: gitleaks version", NONE),
+        ("uses: github/super-linter/slim@SHA", BOTH),
+        ("uses: docker://rhysd/actionlint:latest", WORKFLOW),
+        ("uses: docker://rhysd/actionlint:1.7.7@sha256:SHA", WORKFLOW),
+        ("uses: docker://rhysd/actionlint-other:latest", NONE),
+        ("uses: reviewdog/action-actionlint@SHA", WORKFLOW),
+        ("run: uvx zizmor@1.2.3 --format plain .", WORKFLOW),
+        ("run: uvx --from zizmor==1.2.3 zizmor .", WORKFLOW),
+        ("run: uvx ruff check zizmor", NONE),
+        (
+            "run: pipx run --pip-args='--constraint=pins.txt' zizmor .",
+            WORKFLOW,
+        ),
+        ("run: uv tool run zizmor .", WORKFLOW),
+        ("run: uv run --group lint zizmor .", WORKFLOW),
+        ("run: uv run zizmor --version", NONE),
+        ("run: pip install zizmor", NONE),
+        ("run: poutine analyze_local .", WORKFLOW),
+        (
+            "run: ${{ steps.get_actionlint.outputs.executable }} -color",
+            WORKFLOW,
+        ),
+        ("run: ${{ steps.tool.outputs.executable }} -color", NONE),
+    ];
+    for (step, found) in cases {
+        let step = step.replace("SHA", &sha);
+        let workflow = format!(
+            "on: [push]\njobs:\n  scan:\n    runs-on: ubuntu-24.04\n    steps:\n      - {step}\n"
+        );
+        let report = scan_copy(
+            "scanner-step",
+            "missing-security-tooling",
+            &[],
+            &[(".github/workflows/ci.yml", &workflow)],
+        );
+        let gaps = diagnostics(&report, "missing-security-tooling");
+        for kind in BOTH {
+            let missing = gaps.iter().any(|(header, _)| header.contains(kind));
+            assert_eq!(missing, !found.contains(kind), "{step}: {kind}\n{report}");
+        }
+    }
 }
 
 /// Whether the report has the code owners gap of `missing-security-tooling`.

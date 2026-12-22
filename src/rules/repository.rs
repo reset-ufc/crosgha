@@ -7,7 +7,7 @@ use yaml_serde::Value;
 use yamlpath::Route;
 
 use super::common::{Job, Step};
-use super::{Finding, Options, Rule, common, shell};
+use super::{Finding, Options, Rule, common, shell, supply_chain};
 use crate::github::{ApiError, GitHub};
 use crate::policy::{Persona, Severity};
 use crate::tree::Tree;
@@ -440,6 +440,30 @@ const SCANNERS: &[Scanner] = &[
     },
 ];
 
+// `uv run`'s options that choose what to install and where, and take a value: https://docs.astral.sh/uv/reference/cli/#uv-run
+const UV_RUN: shell::Spec = shell::Spec {
+    short: &['p', 'w', 'i'],
+    long: &[
+        "config-file",
+        "default-index",
+        "directory",
+        "env-file",
+        "extra",
+        "group",
+        "index",
+        "index-url",
+        "no-extra",
+        "no-group",
+        "only-group",
+        "package",
+        "project",
+        "python",
+        "with",
+        "with-editable",
+        "with-requirements",
+    ],
+};
+
 /// The indexes of the CodeQL and dependency review entries of `SCANNERS`.
 const CODEQL: usize = 0;
 const REVIEW: usize = 1;
@@ -482,7 +506,7 @@ fn image_name(image: &str) -> &str {
         .map_or(name, |(image, _)| image)
 }
 
-/// Whether a `run` step of `step` starts `program` with one of `subcommands` as its first operand.
+/// Whether a `run` step of `step` starts `program` with one of `subcommands`.
 fn cli_runs(step: &Step, program: &str, subcommands: &[&str]) -> bool {
     let Some(script) = step.run() else {
         return false;
@@ -500,18 +524,17 @@ fn cli_runs(step: &Step, program: &str, subcommands: &[&str]) -> bool {
     })
 }
 
-/// The tool that `uvx`, `pipx run`, `uv tool run`, or `uv run` starts, without its version, with the operands after it.
+/// The tool that `uvx`, `pipx run`, `uv tool run`, or `uv run` starts, without its version, with the words after it.
 fn runner_tool<'a, 'w>(invoked: &shell::Program<'a, 'w>) -> (&'a str, &'w [&'a str]) {
-    let wrapped = match (invoked.name, invoked.args) {
-        ("uvx", [tool, rest @ ..]) | ("pipx", ["run", tool, rest @ ..]) => Some((*tool, rest)),
-        ("uv", ["tool", "run", tool, rest @ ..]) | ("uv", ["run", tool, rest @ ..]) => {
-            Some((*tool, rest))
-        }
-        _ => None,
+    let (args, spec) = match (invoked.name, invoked.args) {
+        ("pipx", ["run", args @ ..]) => (args, &supply_chain::PIPX_RUN),
+        ("uvx", args) | ("uv", ["tool", "run", args @ ..]) => (args, &supply_chain::UV_TOOL),
+        ("uv", ["run", args @ ..]) => (args, &UV_RUN),
+        _ => return (invoked.name, invoked.args),
     };
-    match wrapped {
-        Some((tool, rest)) => (tool.split_once('@').map_or(tool, |(name, _)| name), rest),
-        None => (invoked.name, invoked.args),
+    match shell::leading_options(args, spec).1 {
+        [tool, rest @ ..] => (tool.split(['@', '=']).next().unwrap_or(tool), rest),
+        [] => (invoked.name, invoked.args),
     }
 }
 
@@ -523,9 +546,7 @@ fn scans(args: &[&str], subcommands: &[&str]) -> bool {
             .iter()
             .any(|arg| matches!(*arg, "--version" | "-version" | "-V" | "--help" | "-h"));
     }
-    args.iter()
-        .find(|arg| !arg.starts_with('-'))
-        .is_some_and(|arg| subcommands.contains(arg))
+    args.iter().any(|arg| subcommands.contains(arg))
 }
 
 /// Whether `step` sets the `with` input `key` to a value; an expression counts, since the file does not resolve it.
