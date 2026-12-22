@@ -1,0 +1,24 @@
+name: Called
+on:
+  workflow_call:
+    inputs:
+      name:
+        type: string
+        required: true
+      token_name:
+        type: string
+        required: true
+      level:
+        type: string
+        required: true
+        default: info
+    secrets:
+      deploy_key:
+        required: true
+permissions: {}
+jobs:
+  work:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: echo "work"

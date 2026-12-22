@@ -1,0 +1,6 @@
+name: Wrapper
+description: Composite action that calls another local action.
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/nested

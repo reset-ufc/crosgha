@@ -1,0 +1,6 @@
+name: dia-left
+on:
+  workflow_call:
+jobs:
+  next:
+    uses: ./.github/workflows/dia-leaf.yml

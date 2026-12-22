@@ -1,0 +1,69 @@
+name: Unprivileged containers
+on: push
+permissions: {}
+jobs:
+  explicit-false:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --privileged=false
+    steps:
+      - run: echo false
+  last-wins-false:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --privileged --privileged=false
+    steps:
+      - run: echo last
+  quoted-label:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --label "x --privileged"
+    steps:
+      - run: echo label
+  name-value:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    services:
+      db:
+        image: postgres:16
+        options: --name --privileged
+    steps:
+      - run: echo name
+  other-options:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --cpus 1 --health-cmd pg_isready
+    steps:
+      - run: echo other
+  expression-before:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: ${{ matrix.flags }} --privileged
+    steps:
+      - run: echo before
+  expression-glued:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --privileged${{ matrix.suffix }}
+    steps:
+      - run: echo glued
+  invalid-value:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --privileged=yes
+    steps:
+      - run: echo invalid

@@ -1,3 +1,4 @@
+mod action_metadata;
 pub(crate) mod common;
 mod correctness;
 mod deprecation;
@@ -16,10 +17,13 @@ mod persist_credentials;
 mod readability;
 mod redundant_setting;
 mod repository;
+mod reusable;
 mod runner;
 mod shell;
 mod supply_chain;
+mod syntax_limits;
 mod token_permissions;
+mod trigger_actor;
 
 use std::path::Path;
 
@@ -157,7 +161,8 @@ pub enum ChangeKind {
 }
 
 pub use common::{Call, calls, local_actions};
-pub use repository::{Located, Place};
+pub use repository::{Located, Place, RunNode, RunNodes, run_node as workflow_run_node};
+pub use reusable::{Edge, Flag, chains as reusable_chains, uses_of as reusable_uses};
 
 /// The rule's `rules.<id>.config` block, if the config has one.
 pub type Options<'a> = Option<&'a yaml_serde::Value>;
@@ -200,6 +205,11 @@ const REGISTRY: &[(&Rule, Detect, Reads)] = &[
         Reads::Steps,
     ),
     (
+        &supply_chain::UNFROZEN_INSTALL,
+        supply_chain::unfrozen_install,
+        Reads::Steps,
+    ),
+    (
         &supply_chain::REMOTE_SCRIPT,
         supply_chain::remote_script,
         Reads::Steps,
@@ -209,11 +219,21 @@ const REGISTRY: &[(&Rule, Detect, Reads)] = &[
         supply_chain::typosquatting,
         Reads::Steps,
     ),
+    (
+        &supply_chain::UNSIGNED_RELEASE,
+        supply_chain::unsigned_release,
+        Reads::Workflow,
+    ),
     // Injection and privileged triggers
     (
         &injection::SCRIPT_INJECTION,
         injection::script_injection,
         Reads::Steps,
+    ),
+    (
+        &injection::WORKFLOW_INPUT_INJECTION,
+        injection::workflow_input_injection,
+        Reads::Workflow,
     ),
     (&env_injection::RULE, env_injection::detect, Reads::Steps),
     (
@@ -224,6 +244,16 @@ const REGISTRY: &[(&Rule, Detect, Reads)] = &[
     (
         &injection::PWN_REQUEST,
         injection::pwn_request,
+        Reads::Workflow,
+    ),
+    (
+        &trigger_actor::COMMENT_ACTOR,
+        trigger_actor::comment_actor,
+        Reads::Workflow,
+    ),
+    (
+        &trigger_actor::LABEL_ACTOR,
+        trigger_actor::label_actor,
         Reads::Workflow,
     ),
     (
@@ -259,8 +289,23 @@ const REGISTRY: &[(&Rule, Detect, Reads)] = &[
         Reads::Workflow,
     ),
     (
+        &permissions::PRIVILEGED,
+        permissions::privileged,
+        Reads::Workflow,
+    ),
+    (
         &token_permissions::RULE,
         token_permissions::detect,
+        Reads::Workflow,
+    ),
+    (
+        &token_permissions::OIDC_MISSING,
+        token_permissions::oidc_missing,
+        Reads::Workflow,
+    ),
+    (
+        &token_permissions::CLOUD_KEYS,
+        token_permissions::cloud_keys,
         Reads::Workflow,
     ),
     // Composite steps cannot read `secrets` at all (no step key of `action-v1.0.json` lists the
@@ -268,6 +313,11 @@ const REGISTRY: &[(&Rule, Detect, Reads)] = &[
     (
         &permissions::SECRETS_EXPOSURE,
         permissions::secrets_exposure,
+        Reads::Workflow,
+    ),
+    (
+        &permissions::JOB_LEVEL_SECRETS,
+        permissions::job_level_secrets,
         Reads::Workflow,
     ),
     (
@@ -448,6 +498,7 @@ pub fn all() -> impl Iterator<Item = (&'static Rule, &'static str)> {
         .chain(ONLINE.iter().map(|(rule, ..)| (*rule, "online")))
         .chain(REPOSITORY.iter().map(|(rule, _)| (*rule, "repository")))
         .chain([(&online::SETTINGS, "repository")])
+        .chain([(&repository::WORKFLOW_RUN_CHAIN, "repository")])
         .filter(move |(rule, _)| {
             let new = !seen.contains(&rule.id);
             seen.push(rule.id);
@@ -519,8 +570,13 @@ pub fn detect_settings(
     }
 }
 
-/// Repository-level rules for `tree`, a repository with a `.github` directory.
-pub fn detect_repository(tree: &dyn Tree, settings: &Settings) -> Result<Vec<Located>, String> {
+/// Repository-level rules for `tree`, a repository with a `.github` directory. `runs` holds the chain
+/// facts of the workflows the scan parsed.
+pub fn detect_repository(
+    tree: &dyn Tree,
+    settings: &Settings,
+    runs: &RunNodes,
+) -> Result<Vec<Located>, String> {
     let mut found = Vec::new();
     for (rule, detect) in REPOSITORY {
         if enabled(rule, settings) {
@@ -530,6 +586,13 @@ pub fn detect_repository(tree: &dyn Tree, settings: &Settings) -> Result<Vec<Loc
                 settings.config.options(rule),
             )?);
         }
+    }
+    if enabled(&repository::WORKFLOW_RUN_CHAIN, settings) {
+        found.extend(repository::workflow_run_chains(
+            tree,
+            runs,
+            settings.ignores,
+        )?);
     }
     Ok(finish_located(found, settings))
 }
@@ -616,9 +679,76 @@ pub fn detect_all(
         findings.retain(|finding| !ignored(workflow, finding));
     }
     finish(&mut findings, settings, file);
+    sort(&mut findings);
+    Ok(findings)
+}
+
+/// Keeps a file's findings in the order `detect_all` gives them: by line, rule, and location.
+fn sort(findings: &mut [Finding]) {
     findings.sort_by(|left, right| {
         (left.line, left.rule.id, &left.location).cmp(&(right.line, right.rule.id, &right.location))
     });
+}
+
+/// Adds `called`, the findings of an action that a scanned file calls, to the findings of its file.
+/// Only the whole scan knows the calls, so these come after `detect_all`, and they keep its order.
+pub fn add_called(findings: &mut Vec<Finding>, called: Vec<Finding>) {
+    findings.extend(called);
+    sort(findings);
+}
+
+/// The findings of an action that some scanned file calls with `uses: ./path`, which only the whole
+/// scan knows, so they are added after it. They pass the same filters as `detect_all`.
+pub fn called_action(
+    action: &Workflow,
+    settings: &Settings,
+    file: &str,
+) -> Result<Vec<Finding>, String> {
+    let mut findings = Vec::new();
+    if enabled(&correctness::SCHEMA, settings) {
+        for (route, location, message) in action_metadata::called_problems(action) {
+            findings.push(common::finding(
+                action,
+                &correctness::SCHEMA,
+                route,
+                location,
+                message,
+            )?);
+        }
+    }
+    if settings.ignores {
+        findings.retain(|finding| !ignored(action, finding));
+    }
+    finish(&mut findings, settings, file);
+    Ok(findings)
+}
+
+/// The findings of the job-level calls to reusable workflows of the repository, which only the whole
+/// scan knows, so they are added after it. `callee` gives the parsed workflow at a repository path,
+/// or `None` when the scan does not have it. They pass the same filters as `detect_all`.
+pub fn reusable_calls<'a>(
+    workflow: &Workflow,
+    callee: impl Fn(&str) -> Option<&'a Workflow>,
+    settings: &Settings,
+    file: &str,
+    flags: &[Flag],
+) -> Result<Vec<Finding>, String> {
+    let mut findings = Vec::new();
+    if enabled(&correctness::SCHEMA, settings) {
+        for (route, location, message) in reusable::problems(workflow, callee, flags) {
+            findings.push(common::finding(
+                workflow,
+                &correctness::SCHEMA,
+                route,
+                location,
+                message,
+            )?);
+        }
+    }
+    if settings.ignores {
+        findings.retain(|finding| !ignored(workflow, finding));
+    }
+    finish(&mut findings, settings, file);
     Ok(findings)
 }
 
@@ -649,6 +779,13 @@ pub(super) fn ignored(workflow: &Workflow, finding: &Finding) -> bool {
 
 /// The rule IDs that ignore comments in the YAML span at `route` name.
 pub(super) fn ignore_ids(workflow: &Workflow, route: &Route) -> Vec<String> {
+    // Most files carry no ignore comment, so the query below is skipped for them.
+    if !IGNORE_MARKERS
+        .iter()
+        .any(|marker| workflow.document.source().contains(marker))
+    {
+        return Vec::new();
+    }
     let Ok(feature) = workflow.document.query_pretty(route) else {
         return Vec::new();
     };

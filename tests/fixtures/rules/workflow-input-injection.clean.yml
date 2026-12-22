@@ -1,0 +1,29 @@
+name: Workflow inputs
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        type: string
+        required: true
+      dry_run:
+        type: boolean
+  workflow_call:
+    inputs:
+      label:
+        type: string
+permissions: {}
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - env:
+          VERSION: ${{ inputs.version }}
+          LABEL: ${{ inputs.label || 'latest' }}
+        run: echo "$VERSION $LABEL"
+      - run: echo "${{ inputs.dry_run }}"
+      - uses: actions/github-script@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        env:
+          VERSION: ${{ inputs.version }}
+        with:
+          script: console.log(process.env.VERSION)

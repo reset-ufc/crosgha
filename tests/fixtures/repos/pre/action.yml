@@ -1,0 +1,6 @@
+name: Root action
+description: "The action this repository publishes, called with `uses: ./`."
+runs:
+  using: node24
+  pre: setup.js
+  main: index.js

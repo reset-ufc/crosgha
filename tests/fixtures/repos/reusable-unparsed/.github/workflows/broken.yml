@@ -1,0 +1,8 @@
+name: Broken
+on:
+  workflow_call:
+    inputs:
+      name:
+        type: string
+        required: true
+permissions: {}

@@ -1,0 +1,22 @@
+name: Workflow inputs
+on:
+  workflow_dispatch:
+    inputs:
+      untyped:
+        description: Version to build
+  workflow_call:
+    inputs:
+      described:
+        description: Version to build
+        required: true
+        type: string
+      empty: { type: boolean }
+      bare:
+        type: number
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: make build

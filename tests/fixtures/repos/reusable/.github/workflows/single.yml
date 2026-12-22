@@ -1,0 +1,14 @@
+name: Single
+on:
+  workflow_call:
+    inputs:
+      target:
+        type: string
+        required: true
+permissions: {}
+jobs:
+  work:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: echo "work"

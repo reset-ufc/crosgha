@@ -1,8 +1,9 @@
 # Permissions and secrets
 
-These eight rules limit what a workflow can do with the `GITHUB_TOKEN` it is given and with the secrets it can read.
-Four of them read `permissions`, one reads workflow-level `env` and the expressions that reach `secrets`, one reads
-`secrets` on reusable workflow calls, and two read the steps and containers that hand credentials to something else.
+These ten rules limit what a workflow can do with the `GITHUB_TOKEN` it is given and with the secrets it can read.
+Four of them read `permissions`, two read `env` and the expressions that reach `secrets`, one reads `secrets` on
+reusable workflow calls, two read the steps and containers that hand credentials to something else, and one reads the
+`options` of a container for `--privileged`.
 
 ## `excessive-permissions`
 
@@ -177,6 +178,76 @@ jobs:
 
 All fixtures for this rule: [examples](../rule-examples.md#workflow-level-permissions).
 
+## `privileged-container`
+
+Containers should not run with `--privileged` in `options`, which gives them every capability and host device.
+
+| Severity | Persona | Scope | Fix | Equivalent in |
+|---|---|---|---|---|
+| warning (note on a hosted runner) | auditor | workflow | none | none |
+
+**What it reports.** `--privileged` set to true in `jobs.<id>.container.options` and in `jobs.<id>.services.<id>.options`.
+The bare flag counts, and so does `--privileged=` with a value that `strconv.ParseBool` reads as true: `1`, `t`, `T`,
+`TRUE`, `true`, or `True`. When the flag appears twice, the last occurrence decides. The finding sits on the `options`
+line. `--privileged=false` and the other options are not reported.
+
+The words of the options are split the way the runner splits them: spaces and tabs separate them, and double quotes
+group text and are removed. So `--label "x --privileged"` is one word and is not reported. A value that has a backslash
+or `""` is skipped, because those need .NET's escape rules. Only the text before the first `${{` is read: a word that
+runs into an expression is not read, and a `--privileged` that comes before an expression is reported. An expression
+after the flag could still set `--privileged=false`, and that is not checked. A `--privileged` right after another flag
+without `=` is not reported, because that flag may take it as its value, as in `--name --privileged`. That is a missed
+case when the other flag is a boolean such as `--init`.
+
+Only `options` is read. `docker run --privileged` inside a `run:` script, `--cap-add`, and a mounted Docker socket are
+not checked.
+
+The severity depends on the runner. A job whose `runs-on` has the `self-hosted` label is a warning. Any other job is a
+note.
+
+**Why it matters.** Docker's reference says `--privileged` gives the container extended privileges, and that Docker
+then [enables access to all devices on the host](https://github.com/docker/cli/blob/f48774a628a65f8694836d17831a51b97b740f74/docs/reference/run.md#L746-L747).
+OWASP asks not to run steps in a `--privileged` container
+([CI/CD cheat sheet, line 68](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/CI_CD_Security_Cheat_Sheet.md?plain=1#L68)).
+GitHub describes hosted runners as ephemeral, clean, isolated virtual machines, with no way to persistently compromise
+them. It says self-hosted runners can be [persistently compromised](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners)
+by untrusted code. That is why the self-hosted case is a warning.
+
+The rule stays in `auditor` because Docker-in-Docker needs `--privileged`:
+[docker-library's `docker` page](https://github.com/docker-library/docs/blob/10036889f039c7f58e510790e7ce614cc533f160/docker/README.md?plain=1#L114)
+says so. A `docker:dind` service is the most likely false positive.
+
+**Example.**
+
+```yaml
+name: Privileged
+on: [push]
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    container:
+      image: alpine:3
+      options: --privileged
+    steps:
+      - run: make test
+```
+
+```text
+note[privileged-container]: `options` sets `--privileged`, which gives the container every capability and host device
+  --> .github/workflows/example.yml:10:7
+   |
+10 |       options: --privileged
+   |       ^^^^^^^ job `test`
+   |
+   = help: Containers should not run with `--privileged` in `options`, which gives them every capability and host device.
+   = note: taxonomy tag `excessive-permissions`
+```
+
+**How to fix.** Remove `--privileged` from `options`. If a container really needs it, such as a Docker-in-Docker
+service, keep the flag and accept the finding in `auditor`.
+
 ## `missing-permissions-block`
 
 Jobs must declare GITHUB_TOKEN permissions instead of relying on defaults.
@@ -244,25 +315,47 @@ All fixtures for this rule: [examples](../rule-examples.md#missing-permissions-b
 
 ## `secrets-exposure`
 
-Secrets must not be exposed to every step or read in bulk.
+Secrets must not be exposed to every step, printed by a step, or read in bulk.
 
 | Severity | Persona | Scope | Fix | Equivalent in |
 |---|---|---|---|---|
 | warning | regular | workflow | none | zizmor: `overprovisioned-secrets` |
 
-**What it reports.** Two things. Each workflow-level `env` entry whose value reads a named secret is reported, in every
-form the expression syntax allows: `secrets.NAME`, `SECRETS.NAME`, `secrets['NAME']`, and `secrets [ 'NAME' ]`. Then,
-any string in the file whose expression reads all secrets at once, `toJSON(secrets)`, or indexes `secrets[...]` with a
-key that is not a quoted literal, so the name is chosen at run time. Text that only looks like the context is not
-reported: a secret name inside a string literal (`${{ 'secrets.NOPE' }}`) or a longer path
-(`${{ env.my_secrets.value }}`). A job-level or step-level `env` that holds one named secret is not reported either;
-only the workflow level reaches every step.
+**What it reports.** Three things. Each workflow-level `env` entry whose value reads a named secret is reported, in
+every form the expression syntax allows: `secrets.NAME`, `SECRETS.NAME`, `secrets['NAME']`, and `secrets [ 'NAME' ]`.
+Then, any string in the file whose expression reads all secrets at once, `toJSON(secrets)`, or indexes `secrets[...]`
+with a key that is not a quoted literal, so the name is chosen at run time. Text that only looks like the context is not
+reported: a secret name inside a string literal (`${{ 'secrets.NOPE' }}`) or a longer path (`${{ env.my_secrets.value
+}}`). A job-level or step-level `env` is not reported here; see [`job-level-secrets`](#job-level-secrets) for the job
+level. Last, an `echo` or `printf` in a `run` step that prints a secret to the log. Only `bash` and `sh` steps are read.
+It reports a `${{ }}` whose value can be a secret, which is a bare `secrets.NAME` or `secrets['NAME']`, optionally with
+`||` fallbacks. A comparison such as `secrets.NAME != ''`, or an `&&`, yields a boolean or another string, so it is not
+reported. It also reports a `$NAME` whose innermost `env` value (step, then job, then workflow) is such a secret. Single
+quotes keep `$NAME` literal, so `'$NAME'` is not reported, while `'${{ secrets.NAME }}'` is reported. A command inside a
+`{ }`, `( )`, or `do ... done` group is not reported when the group sends its output to a file or a pipe, as in `{ ...;
+} >> .env` or `(...) | gpg`; a group that no redirect or pipe sends elsewhere is reported. A group that cannot be paired
+with certainty, such as one around a `case`, is not reported. Not reported either: a redirect of stdout to a file (`>
+"$GITHUB_OUTPUT"`, `> file`), a pipe (`| docker login`), a `::add-mask::` argument, and output of a command
+substitution. `>&2` and `/dev/stderr` reach the log, so they are reported. `secrets.GITHUB_TOKEN` is not reported here,
+because `readability` reports it in step values.
+
+A `fromJSON` call that parses one named secret is reported in any string, in any casing and in property or index syntax:
+`fromJSON(secrets.NAME).key` or `fromJSON(secrets['NAME'])`. GitHub advises against structured data as a secret, because
+redaction "largely relies on finding an exact match for the specific secret value" ([secure
+use](https://docs.github.com/en/actions/reference/security/secure-use)), so the parsed parts can reach a log unmasked.
+The workflow-level `env` entry that holds such a call is reported once, by the first check. `toJSON(secrets)` and
+dynamic `secrets[...]` keep their existing message.
 
 **Why it matters.** The check follows ghalint 005 (workflow-level secrets in `env`) and zizmor's
 `overprovisioned-secrets`
-([`src/rules/permissions.rs`](https://github.com/reset-ufc/crosgha/blob/master/src/rules/permissions.rs)). An `env` entry
-is a value the runner puts in the environment of every step, and an expression that reads all secrets turns them into
-one string that any of those steps can print.
+([`src/rules/permissions.rs`](https://github.com/reset-ufc/crosgha/blob/master/src/rules/permissions.rs)). An `env`
+entry is a value the runner puts in the environment of every step, and an expression that reads all secrets turns them
+into one string that any of those steps can print. Printed text reaches the log, which anyone who can read the run can
+see. The runner masks the exact value of a secret in the log, but a transformed copy, such as a Base64 or URL-encoded
+one, is not masked unless it is registered too ([GitHub: secure
+use](https://docs.github.com/en/actions/reference/security/secure-use)). Redirects and quotes follow [Bash
+redirections](https://www.gnu.org/software/bash/manual/html_node/Redirections.html) and [Bash single
+quotes](https://www.gnu.org/software/bash/manual/html_node/Single-Quotes.html).
 
 **Example.**
 
@@ -287,7 +380,7 @@ warning[secrets-exposure]: workflow-level env exposes a secret to every step
 5 |   DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
   |   ^^^^^^^^^^^^ workflow
   |
-  = help: Secrets must not be exposed to every step or read in bulk.
+  = help: Secrets must not be exposed to every step, printed by a step, or read in bulk.
   = note: same as zizmor: overprovisioned-secrets
 
 warning[secrets-exposure]: expression reads every secret or a secret chosen at runtime
@@ -296,7 +389,7 @@ warning[secrets-exposure]: expression reads every secret or a secret chosen at r
 11 |       - run: echo '${{ toJSON(secrets) }}' > secrets.json
    |         ^^^ workflow
    |
-   = help: Secrets must not be exposed to every step or read in bulk.
+   = help: Secrets must not be exposed to every step, printed by a step, or read in bulk.
    = note: same as zizmor: overprovisioned-secrets
 
 Checked 1 workflow file: 8 findings (2 warnings, 6 notes).
@@ -319,9 +412,34 @@ jobs:
 ```
 
 **How to fix.** Move the secret to the `env` of the step that needs it, name the secret you read instead of indexing
-`secrets` at run time, and pass a value into a script through `env` instead of dumping `secrets` into a file. `--fix` does not rewrite this finding. To ignore a finding, see [ignoring findings](../configuration.md#ignoring-findings).
+`secrets` at run time, and pass a value into a script through `env` instead of dumping `secrets` into a file. For a
+printed secret, stop printing it, or write it to a file or an `env` variable the next step reads. `--fix` does not
+rewrite this finding. To ignore a finding, see [ignoring findings](../configuration.md#ignoring-findings).
 
 All fixtures for this rule: [examples](../rule-examples.md#secrets-exposure).
+
+## `job-level-secrets`
+
+A secret in a job's `env` reaches every step; pass it to the step that reads it.
+
+| Severity | Persona | Scope | Fix | Equivalent in |
+|---|---|---|---|---|
+| note | auditor | workflow | none | none |
+
+**What it reports.** Each `env` entry of a job with more than one step whose value reads a named secret, in the same
+forms that `secrets-exposure` reads at the workflow level, and only when the value can be the secret (a bare
+`secrets.NAME`, or one with `||` fallbacks). A job with one step is not reported, because its `env` reaches only that
+step. `secrets.GITHUB_TOKEN` is reported too, as the workflow-level check reports it. `github.token`
+is not a secret, so it is not reported.
+
+**Why it matters.** OWASP asks for secrets at the step level, not the job level ([GitHub Actions cheat sheet, line
+203](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L203)).
+It words this as a preference, so the rule runs only in `auditor`, and not in `regular`, where `secrets-exposure` runs.
+
+**How to fix.** Move the secret from the job's `env` to the `env` of each step that reads it. `--fix` does not rewrite
+this finding. To ignore a finding, see [ignoring findings](../configuration.md#ignoring-findings).
+
+All fixtures for this rule: [examples](../rule-examples.md#job-level-secrets).
 
 ## `secrets-inherit`
 
@@ -390,13 +508,13 @@ Passwords and access tokens must not be written in workflows.
 |---|---|---|---|---|
 | error | regular | workflow | none | zizmor: `hardcoded-container-credentials`; actionlint: `credentials` |
 
-**What it reports.** Two things. A `credentials.password` of a job's `container` or of one of its `services` is
-reported when it holds no `${{` expression. It also reports any string in the file that holds a literal token:
-`ghp_`, `gho_`, `ghu_`, `ghs_`, or `ghr_` followed by at least 36 alphanumerics, `github_pat_` followed by at least 22
-alphanumerics or underscores, `AKIA` followed by 16 uppercase letters or digits, or both `-----BEGIN` and
-`PRIVATE KEY-----`. A prefix counts only at the start of the value or after a character that is not an ASCII letter
-or digit, so a longer identifier that only ends like a token is not reported. Container `username` values are not checked, and a password written in another form, without one of those
-prefixes, is not reported.
+**What it reports.** Two things. A `credentials.password` of a job's `container` or of one of its `services` is reported
+when it holds no `${{` expression. It also reports any string in the file that holds a literal token: `ghp_`, `gho_`,
+`ghu_`, `ghs_`, or `ghr_` followed by at least 36 alphanumerics, `github_pat_` followed by at least 22 alphanumerics or
+underscores, `AKIA` followed by 16 uppercase letters or digits, or both `-----BEGIN` and `PRIVATE KEY-----`. A prefix
+counts only at the start of the value or after a character that is not an ASCII letter or digit, so a longer identifier
+that only ends like a token is not reported. The `username` of a container is read only by the literal-token check, and
+a password written in another form, without one of those prefixes, is not reported.
 
 **Why it matters.** Those are the token formats GitHub and AWS
 [publish](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/about-authentication-to-github#githubs-token-formats)
@@ -486,10 +604,10 @@ with it, `true` is explicit, or the checkout predates v2.
 
 **What it reports.** An `actions/checkout` step, matched without case, whose `with` omits `persist-credentials` (the
 input defaults to `true`) or sets it to a true value, written as `true` or as the string `TRUE` in any case. A `false`
-value is not reported, and neither is a value that is an expression. The finding also names the reason a fix is not
-offered, when one applies: `persist-credentials: true` written out, a later step of the same job pushes with the token
-(`git push`, or `stefanzweifel/git-auto-commit-action`), the ref predates v2, which has no such input, or the step sits
-in an action file, whose later steps belong to the caller. A push from another job is not considered.
+value is not reported, and neither is a value that is an expression. The finding also names why no fix is offered, when
+one applies. The reasons are: `persist-credentials: true` written out; a later step of the same job pushes with the
+token (`git push`, or `stefanzweifel/git-auto-commit-action`); the ref predates v2, which has no such input; or the step
+sits in an action file, whose later steps belong to the caller. A push from another job is not considered.
 
 **Why it matters.** `actions/checkout`
 [documents](https://github.com/actions/checkout/blob/main/README.md#usage) the true default and the `false` opt-out, and
@@ -653,3 +771,129 @@ deploys, and keep it out of every workflow that runs on a trigger outsiders cont
 finding. To ignore a finding, see [ignoring findings](../configuration.md#ignoring-findings).
 
 All fixtures for this rule: [examples](../rule-examples.md#oidc-misconfig).
+
+## `oidc-missing-permission`
+
+A step that asks for an OIDC token needs `id-token: write` in the permissions of its job, and an attestation needs
+`attestations: write` too.
+
+| Severity | Persona | Scope | Fix | Equivalent in |
+|---|---|---|---|---|
+| warning | regular | workflow | none | none |
+
+**What it reports.** A step is reported when the permissions that apply to its job do not grant a scope the step needs.
+A job's own `permissions` apply when it has them, and the workflow's apply otherwise. A `write-all` grants every scope,
+and a map grants only the scopes it sets to `write`; a scope it leaves out is `none`. A job with neither block is not
+reported, because the default token depends on the repository or organization setting, which the file does not show.
+
+The steps and the scopes they need, in the mode that uses OIDC:
+
+| Action | Needs | Mode that uses OIDC |
+|---|---|---|
+| `aws-actions/configure-aws-credentials` | `id-token` | `role-to-assume`, with no `aws-access-key-id`, `web-identity-token-file`, `role-chaining`, `use-existing-credentials`, or `force-skip-oidc`; on a GitHub-hosted runner; no `env` of the workflow, job, or step sets `AWS_ACCESS_KEY_ID`, `AWS_WEB_IDENTITY_TOKEN_FILE`, `WEB_IDENTITY_TOKEN_FILE`, `ROLE_CHAINING`, or `USE_EXISTING_CREDENTIALS`; no earlier step of the job uses the action or runs a script that names `AWS_ACCESS_KEY_ID` |
+| `google-github-actions/auth` | `id-token` | `workload_identity_provider`, with no `credentials_json` |
+| `azure/login` | `id-token` | `client-id`, with no `creds` and no `auth-type` |
+| `pypa/gh-action-pypi-publish` | `id-token` | no `user` and no `password` (trusted publishing) |
+| `hashicorp/vault-action` | `id-token` | `method: jwt`, with no `jwtPrivateKey` |
+| `actions/deploy-pages` | `id-token` | every use |
+| `actions/attest`, `actions/attest-build-provenance`, `actions/attest-sbom` | `id-token` and `attestations` | every use |
+
+The AWS login has more conditions. Without an OIDC token, the action falls back to the credentials of the environment,
+which a self-hosted runner with an AWS role provides. So the step counts only when `runs-on` names GitHub-hosted labels
+only, and no variable or earlier step sets credentials. An expression in `runs-on` or in an input that would switch the
+mode, such as `role-chaining`, leaves the step out, because the file does not decide the mode. Reusable workflow calls
+are not reported: the file does not show whether the called workflow asks for a token.
+
+**Why it matters.** GitHub's docs say the job or workflow must grant `id-token: write` before it can request an OIDC
+token, and that without it the token cannot be requested. The attestation docs list `id-token: write` and
+`attestations: write` as the permissions to generate an attestation. The step fails at run time when a scope is missing.
+
+**Example.**
+
+```yaml
+name: Deploy
+on: [push]
+jobs:
+  upload:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+```
+
+Compliant:
+
+```yaml
+name: Deploy
+on: [push]
+jobs:
+  upload:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+```
+
+**How to fix.** Add the missing scope to the `permissions` of the job that runs the step, for example `id-token: write`
+or `attestations: write`. Keep the grant at job level: a workflow-level grant reaches every job, which
+`oidc-misconfig` reports. `--fix` does not rewrite this finding. To ignore a finding, see
+[ignoring findings](../configuration.md#ignoring-findings).
+
+All fixtures for this rule: [examples](../rule-examples.md#oidc-missing-permission).
+
+## `long-lived-cloud-keys`
+
+A cloud login should use OIDC instead of a long-lived key stored in `secrets`.
+
+| Severity | Persona | Scope | Fix | Equivalent in |
+|---|---|---|---|---|
+| note | pedantic | workflow | none | none |
+
+**What it reports.** A step of `aws-actions/configure-aws-credentials` whose `aws-access-key-id` or
+`aws-secret-access-key` reads a named secret, a step of `google-github-actions/auth` whose `credentials_json` does, or a
+step of `azure/login` whose `creds` does. One finding is reported per step, on the first such input. A key read from
+`vars` is not reported. An AWS login that also sets `aws-session-token` is not reported, because its credentials are
+temporary.
+
+**Why it matters.** GitHub recommends OpenID Connect to create short-lived, well-scoped access tokens for workflow runs
+instead of stored credentials. The rule stays in `pedantic`, because GitHub words this as a recommendation.
+
+**Example.**
+
+```yaml
+name: Deploy
+on: [push]
+jobs:
+  upload:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-east-1
+```
+
+Compliant: the job grants `id-token: write`, and the step sets `role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}`
+instead of the two keys.
+
+**How to fix.** Replace the key inputs with the OIDC inputs of the action (`role-to-assume`, `workload_identity_provider`,
+or `client-id`, `tenant-id`, and `subscription-id`), grant `id-token: write` in the job, and delete the secret once no
+workflow uses it. `--fix` does not rewrite this finding. To ignore a finding, see
+[ignoring findings](../configuration.md#ignoring-findings).
+
+All fixtures for this rule: [examples](../rule-examples.md#long-lived-cloud-keys).

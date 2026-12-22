@@ -1,0 +1,6 @@
+name: Docker
+description: Docker action; its pre-entrypoint has no local-action note.
+runs:
+  using: docker
+  image: Dockerfile
+  pre-entrypoint: setup.sh

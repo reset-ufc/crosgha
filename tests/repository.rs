@@ -47,6 +47,16 @@ fn missing_release_cooldown_and_missing_security_tooling_check_the_repository() 
         );
     }
 
+    // Comments, scripts, and another tool's SARIF upload name the scanners without running them.
+    // Renovate reads `.renovaterc.json5`, so updates are automated.
+    let mentioned = scan("mentioned-tooling");
+    let tooling = diagnostics(&mentioned, "missing-security-tooling");
+    assert_eq!(tooling.len(), 3, "{mentioned}");
+    assert!(
+        !mentioned.contains("automated dependency updates"),
+        "{mentioned}"
+    );
+
     // Dependabot waits 3 days even without `cooldown`, which meets a 3-day minimum.
     let output = bin()
         .args([
@@ -105,6 +115,186 @@ fn retired_runtime_flags_local_actions_of_the_repository() {
             "tools/legacy/action.yaml:4",
         ],
         "{stdout}"
+    );
+}
+
+#[test]
+fn pre_is_reported_only_for_local_actions_that_a_scanned_file_calls() {
+    let scan = |args: &[PathBuf]| {
+        let output = bin()
+            .args(["--offline", "--fail-on", "none"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let pre_findings = |stdout: &str| {
+        let mut found: Vec<String> = diagnostics(stdout, "schema-validity")
+            .into_iter()
+            .filter(|(header, _)| header.contains("`runs.pre`"))
+            .map(|(_, at)| {
+                let location = at.split("repos/pre/").nth(1).unwrap();
+                location.rsplit_once(':').unwrap().0.to_owned()
+            })
+            .collect();
+        found.sort();
+        found
+    };
+    // The root action (`uses: ./`), a workflow's action, and one a composite action calls. The
+    // Docker action's `pre-entrypoint` and the published action that no file calls pass.
+    let expected = [
+        ".github/actions/called/action.yml:5",
+        ".github/actions/nested/action.yml:5",
+        "action.yml:5",
+    ];
+    let workflows = fixture("repos/pre/.github/workflows");
+    let stdout = scan(std::slice::from_ref(&workflows));
+    assert_eq!(pre_findings(&stdout), expected);
+    // The called action's invalid input ID (line 8) is reported after its `pre` (line 5): a called
+    // finding joins the file's findings in line order, not at the end.
+    let called: Vec<&str> = diagnostics(&stdout, "schema-validity")
+        .into_iter()
+        .filter(|(_, at)| at.contains("called/action.yml"))
+        .map(|(_, at)| at)
+        .collect();
+    assert_eq!(called.len(), 2, "{stdout}");
+    assert!(called[0].contains("called/action.yml:5:"), "{stdout}");
+    assert!(called[1].contains("called/action.yml:8:"), "{stdout}");
+    // An action given as an input and also called is reported once, not once per way it is reached.
+    let given = fixture("repos/pre/.github/actions/called/action.yml");
+    assert_eq!(pre_findings(&scan(&[workflows, given])), expected);
+}
+
+#[test]
+fn reusable_calls_are_checked_against_the_called_workflow() {
+    let output = bin()
+        .args(["--offline", "--fail-on", "none"])
+        .arg(fixture("repos/reusable/.github/workflows"))
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let mut found: Vec<String> = diagnostics(&stdout, "schema-validity")
+        .into_iter()
+        .map(|(_, at)| {
+            let location = at.split("repos/reusable/").nth(1).unwrap();
+            location.rsplit_once(':').unwrap().0.to_owned()
+        })
+        .collect();
+    found.sort();
+    // The unknown input (line 12), the missing required input (16), the missing required and the
+    // undeclared secret (22, 27), the subdirectory path (35), a call to a file without
+    // `workflow_call` (39), and a call with no `with` that leaves a required input out (41).
+    // `secrets: inherit`, the absent file, and the defaulted input pass.
+    assert_eq!(
+        found,
+        [
+            ".github/workflows/caller.yml:12",
+            ".github/workflows/caller.yml:16",
+            ".github/workflows/caller.yml:22",
+            ".github/workflows/caller.yml:27",
+            ".github/workflows/caller.yml:35",
+            ".github/workflows/caller.yml:39",
+            ".github/workflows/caller.yml:41",
+        ]
+    );
+}
+
+#[test]
+fn a_called_file_that_does_not_parse_adds_no_call_findings() {
+    let output = bin()
+        .args(["--offline", "--fail-on", "none"])
+        .arg(fixture("repos/reusable-unparsed/.github/workflows"))
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    // The scan reports the file that does not parse; its caller is then checked against nothing,
+    // so the undeclared `with.unknown` passes.
+    assert!(String::from_utf8_lossy(&output.stderr).contains("broken.yml"));
+    assert!(diagnostics(&stdout, "schema-validity").is_empty());
+}
+
+/// The `file:line` of each `schema-validity` finding in the fixture repository `repo`, sorted.
+fn schema_lines(repo: &str) -> Vec<String> {
+    let output = bin()
+        .args(["--offline", "--fail-on", "none"])
+        .arg(fixture(&format!("repos/{repo}/.github/workflows")))
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let mut found: Vec<String> = diagnostics(&stdout, "schema-validity")
+        .into_iter()
+        .map(|(_, at)| {
+            let location = at.split(&format!("repos/{repo}/")).nth(1).unwrap();
+            location.rsplit_once(':').unwrap().0.to_owned()
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+#[test]
+fn reusable_nesting_stops_at_ten_levels_and_loops_are_reported() {
+    // A chain of ten workflows (ten-01 to ten-10) passes. In the chain of eleven, long-10 is the
+    // tenth workflow, so its call to long-11 starts level eleven.
+    assert_eq!(
+        schema_lines("reusable-depth"),
+        [".github/workflows/long-10.yml:6"]
+    );
+    // loop-b calls loop-a, which calls loop-b: the closing call is in loop-b. The diamond passes.
+    assert_eq!(
+        schema_lines("reusable-loop"),
+        [".github/workflows/loop-b.yml:6"]
+    );
+}
+
+#[test]
+fn reusable_unique_calls_stop_at_fifty_with_nested_calls_counted() {
+    // count-root calls exactly 50 workflows, nest-root reaches exactly 50 through nest-hub, and
+    // over-root reaches 51 directly; nest-over reaches 51 through over-hub, flagged in over-hub.
+    assert_eq!(
+        schema_lines("reusable-count"),
+        [
+            ".github/workflows/over-hub.yml:104",
+            ".github/workflows/over-root.yml:107",
+        ]
+    );
+}
+
+#[test]
+fn reusable_permissions_are_compared_only_when_written() {
+    // The inherited read, the unlisted scope, and `{}` against `read-all` are reported. Equal
+    // grants and `write-all` (in perms-all) pass.
+    assert_eq!(
+        schema_lines("reusable-permissions"),
+        [
+            ".github/workflows/perms-caller.yml:15",
+            ".github/workflows/perms-caller.yml:18",
+            ".github/workflows/perms-caller.yml:9",
+        ]
+    );
+}
+
+#[test]
+fn reusable_cache_mode_is_compared_only_when_the_caller_sets_one() {
+    // Inherited `read` against `write`, `none`, and `write-only` against `read` are reported.
+    // The equal job, the covering write caller, and the caller without cache-mode pass.
+    assert_eq!(
+        schema_lines("reusable-cache"),
+        [
+            ".github/workflows/cache-caller.yml:14",
+            ".github/workflows/cache-caller.yml:17",
+            ".github/workflows/cache-caller.yml:8",
+        ]
     );
 }
 
@@ -526,4 +716,54 @@ fn a_remote_file_that_cannot_be_read_fails_only_that_file() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(2), "{stderr}");
     assert!(stderr.contains("rate limit"), "{stderr}");
+}
+
+/// Of the chains in the fixture, only the one that reaches a fourth level is reported, on that workflow. The
+/// others run: one at the limit, a shared name reached by a root, and a loop that a root feeds.
+#[test]
+fn workflow_run_chains_report_only_the_workflow_at_the_fourth_level() {
+    let output = bin()
+        .args([
+            "--persona",
+            "auditor",
+            "--offline",
+            "--fail-on",
+            "none",
+            "--format",
+            "json",
+        ])
+        .arg(fixture("repos/workflow-run-chain"))
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let mut chains: Vec<(String, String)> = report["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|finding| finding["rule"] == "workflow-run-chain")
+        .map(|finding| {
+            (
+                finding["path"].as_str().unwrap().to_owned(),
+                finding["message"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    chains.sort();
+    let expected = [
+        (
+            "05-notify.yml",
+            "never runs: workflow_run chain Build -> Test -> Package -> Publish -> Notify is deeper than the 3 levels GitHub runs",
+        ),
+        (
+            "23-prune.yml",
+            "never runs: workflow_run chain .github/workflows/19-unnamed.yml -> Mirror -> Sync -> Archive -> Prune is deeper than the 3 levels GitHub runs",
+        ),
+    ];
+    assert_eq!(chains.len(), expected.len(), "{chains:?}");
+    for ((path, message), (file, text)) in chains.iter().zip(expected) {
+        assert!(path.ends_with(file), "{path}");
+        assert_eq!(message, text);
+    }
 }

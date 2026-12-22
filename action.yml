@@ -15,6 +15,10 @@ inputs:
     description: Accepted for zizmor-action compatibility; crosgha scans workflows and the actions they call.
     required: false
     default: default
+  strict-collection:
+    description: Accepted for zizmor-action compatibility; crosgha always fails when a file does not parse.
+    required: false
+    default: 'false'
   online-audits:
     description: Run rules that query the GitHub API.
     required: false

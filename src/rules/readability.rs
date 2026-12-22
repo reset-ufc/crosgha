@@ -159,6 +159,24 @@ pub fn detect(workflow: &Workflow) -> Result<Vec<Finding>, String> {
             &["MissingWorkflowName"],
         )?);
     }
+    // The metadata syntax recommends lower-case input IDs; `schema-validity` reports the invalid ones.
+    if workflow.kind == Kind::Action
+        && let Some(inputs) = workflow.value.get("inputs").and_then(Value::as_mapping)
+    {
+        for id in inputs
+            .keys()
+            .filter_map(Value::as_str)
+            .filter(|id| id.chars().any(char::is_uppercase))
+        {
+            findings.push(report(
+                workflow,
+                Route::default().with_key("inputs").with_key(id.to_owned()),
+                format!("input `{id}`"),
+                format!("input ID `{id}` is not lower-case"),
+                &[],
+            )?);
+        }
+    }
     let workflow_shell = shell::default_shell(&workflow.value);
     for job in common::jobs(workflow) {
         // A composite action's `runs` has no ID or name of its own.

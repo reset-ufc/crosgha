@@ -1,7 +1,7 @@
 # Supply chain
 
 These rules follow the code a workflow pulls in before it runs: which package version, which downloaded script,
-which action, which commit, and which action repository. Five read one file, five ask the GitHub API, and one reads
+which action, which commit, and which action repository. Seven read one file, five ask the GitHub API, and one reads
 the Dependabot config next to the workflows. None of them has a fix.
 
 ## `unpinned-package`
@@ -16,20 +16,21 @@ Tools installed in run steps must name an exact version.
 exact version. `pip`, `pip3`, `pipx`, and `uv pip install` need `==`; `uv tool install` needs `==` or a `name@version`
 other than `@latest`; `npm`, `pnpm`, and `yarn global add` need `major.minor.patch` after `@`, so `@1`, `@1.x`,
 `@^1.2.0`, `@*`, `@next`, and `@latest` all fail; `go install` needs `vX.Y.Z` or at least seven hexadecimal digits;
-conda, mamba, and micromamba need `=` and a `<` or `>` range fails; `cargo install` and `gem install` need their
-version option or `name@version` / `name:version`. Commands that download and run a tool in one step are checked
-with the rule of their package manager: `go run module@version` like `go install` (without `@version` it builds
-from the module that `go.sum` pins and is not reported), `npx` and `pnpm dlx`/`pnpx` like npm, `uvx` and
-`uv tool run` like `uv tool install`, and `pipx run` through `--spec`. A bare `npx eslint` may run the project's own
-locked binary, so `npx` is reported only with an explicit moving version such as `@latest` or `@9`; only the package
-operand counts, never the arguments passed to the tool. Local paths, URLs, archives, shell variables, and `${{ }}`
-operands are skipped, and `npm install` or `npm ci` with no package name lists nothing to check. At most one finding is reported per step
+conda, mamba, and micromamba need `=` and a `<` or `>` range fails; `cargo install` and `gem install` need their version
+option or `name@version` / `name:version`. Download-and-run commands follow their package manager:
+`go run module@version` like `go install`; `npx`, `pnpm dlx`, and `pnpx` like npm; `uvx` and `uv tool run` like
+`uv tool install`; and `pipx run` through `--spec`. `go run` without `@version` is not reported, because it builds from
+the module that `go.sum` pins. A bare `npx eslint` may run the project's own locked binary, so `npx` is reported only
+with an explicit moving version such as `@latest` or `@9`; only the package operand counts, never the arguments passed
+to the tool. Local paths, URLs, archives, shell variables, and `${{ }}` operands are skipped, and
+`npm install` with no package name is checked by [`unfrozen-install`](#unfrozen-install); `npm ci` lists nothing.
+At most one finding is reported per step
 ([`src/rules/supply_chain.rs`](https://github.com/reset-ufc/crosgha/blob/master/src/rules/supply_chain.rs)).
 
 **Why it matters.** An install without a version takes whatever the registry serves at run time, so a compromised
-release runs in the job without a change to the workflow. Khatami et al. (SCAM 2024) list it as KZ-20 "Specify
-package versions", and zizmor's [`adhoc-packages` and `unpinned-tools`](https://docs.zizmor.sh/audits/) audits cover
-the same practice.
+release runs in the job without a change to the workflow. Khatami et al.
+([SCAM 2024](https://azaidman.github.io/publications/khatamiSCAM2024b.pdf)) list it as KZ-20 "Specify package versions",
+and zizmor's [`adhoc-packages` and `unpinned-tools`](https://docs.zizmor.sh/audits/) audits cover the same practice.
 
 **Example.**
 
@@ -91,6 +92,125 @@ jobs:
 `npm ci`, or `micromamba install --file` is already exact and is not reported. `--fix` does not rewrite it. To ignore a finding, see [ignoring findings](../configuration.md#ignoring-findings).
 
 All fixtures for this rule: [examples](../rule-examples.md#unpinned-package).
+
+## `unfrozen-install`
+
+Installs in run steps must fail on a lock file that does not match the manifest, not accept it.
+
+| Severity | Persona | Scope | Fix | Equivalent in |
+|---|---|---|---|---|
+| warning | pedantic | workflow | none | none |
+
+**What it reports.** It reads every `run` step and reports the first plain install whose manager accepts a lock file
+that does not match its manifest. A plain install names nothing to install: no package, path, tarball, or variable. It
+is not global (`-g`) and not update-only (`--package-lock-only`, `--lockfile-only`). The message names the frozen
+command that fails instead:
+
+- `npm install`, and the aliases that npm maps to `install` (`npm i`, `npm add`, `npm isntall`, and the others in [`cmd-list.js`](https://github.com/npm/cli/blob/a5fec08348add7e75fa2498e6a9efe608b20aa8b/lib/utils/cmd-list.js)). Frozen: `npm ci`.
+- `pnpm install --no-frozen-lockfile` and `pnpm i --no-frozen-lockfile`. Frozen: `pnpm install --frozen-lockfile`. Plain `pnpm install` is not reported, see below.
+- `bun install` and `bun i`, without `--frozen-lockfile`, `--production`, or another spelling of the two (`--immutable`, `--prod`, `-p`, `-P`). Frozen: `bun ci`.
+- `uv sync`, without `--locked` or `--frozen`, and not frozen by `UV_LOCKED` or `UV_FROZEN`. Frozen: `uv sync --locked`.
+- `pipenv install`, without `--deploy`, and with no `-r`, `--requirements`, or package. `--skip-lock` is reported too, because it bypasses the lock file. Frozen: `pipenv install --deploy`.
+
+`--dry-run` and `--no-save` installs are reported too. They write no lock file, but they still accept a mismatched one.
+
+**What the sources say.** npm: "If dependencies in the package lock do not match those in `package.json`, `npm ci` will
+exit with an error, instead of updating the package lock"
+([`npm-ci.md`](https://github.com/npm/cli/blob/a5fec08348add7e75fa2498e6a9efe608b20aa8b/docs/lib/content/commands/npm-ci.md)).
+pnpm: "For CI: **true**, if a lockfile is present" is the default of `--frozen-lockfile`, and "To allow lockfile updates
+in CI, run `pnpm install --no-frozen-lockfile`"
+([`docs/cli/install.md`](https://github.com/pnpm/pnpm.io/blob/c5a55df1900e40db69d377efa85826c23915f2a7/docs/cli/install.md)).
+Bun: "Bun doesn't turn on `--frozen-lockfile` in CI by itself", and `bun ci` is "equivalent to `bun install
+--frozen-lockfile`"
+([`docs/pm/cli/install.mdx`](https://github.com/oven-sh/bun/blob/17e422faab768e31eebbcbdb6902a9cf4fbd71c2/docs/pm/cli/install.mdx),
+[`docs/guides/install/cicd.mdx`](https://github.com/oven-sh/bun/blob/17e422faab768e31eebbcbdb6902a9cf4fbd71c2/docs/guides/install/cicd.mdx)).
+uv: locking and syncing are automatic, and `--locked` makes an out-of-date lock file an error
+([`docs/concepts/projects/sync.md`](https://github.com/astral-sh/uv/blob/cf84444f465fa1ecef4506859e348a96eb4df7f7/docs/concepts/projects/sync.md)).
+Its `locked` and `frozen` arguments read `UV_LOCKED` and `UV_FROZEN`
+([`crates/uv-cli/src/lib.rs`](https://github.com/astral-sh/uv/blob/cf84444f465fa1ecef4506859e348a96eb4df7f7/crates/uv-cli/src/lib.rs)).
+pipenv: `--deploy` aborts "if Pipfile.lock is out-of-date", and `pipenv sync` installs "without ever attempting to
+re-lock" ([`docs/cli.md`](https://github.com/pypa/pipenv/blob/5e3485d7696f84ab3c302c95242ed7b977e77534/docs/cli.md),
+[`docs/commands.md`](https://github.com/pypa/pipenv/blob/5e3485d7696f84ab3c302c95242ed7b977e77534/docs/commands.md)).
+`--skip-lock` is "Install from Pipfile bypassing lock mechanisms"
+([`pipenv/cli/options.py`](https://github.com/pypa/pipenv/blob/5e3485d7696f84ab3c302c95242ed7b977e77534/pipenv/cli/options.py)).
+
+**Not reported.**
+
+- Plain `pnpm install`: pnpm freezes by default in CI when a lock file is present.
+- Plain `yarn install`: Yarn Berry sets `enableImmutableInstalls` to `isCI` ([`plugin-essentials/sources/index.ts`](https://github.com/yarnpkg/berry/blob/195744d1cae6ff97a12374f0d8c1694f6b7ef8a5/packages/plugin-essentials/sources/index.ts)). Yarn classic needs `--frozen-lockfile`, but the workflow does not show which Yarn runs, so no Yarn install is reported.
+- Frozen installs: `npm ci` and npm's `install-clean` alias; `bun ci`, `--frozen-lockfile`, and `--production`; `uv sync --locked` and `--frozen`; `pipenv sync` and `--deploy`.
+- Installs in a job that writes a lock file (see below).
+- `cargo build` and other build commands without `--locked`. This rule does not check them.
+
+**Jobs that write the lock file are skipped.** A job is skipped when a step runs `git commit` or `gh pr create`, uses
+`peter-evans/create-pull-request`, `stefanzweifel/git-auto-commit-action`, or `EndBug/add-and-commit` (matched by owner
+and name at any ref), or writes `UV_LOCKED` or `UV_FROZEN` to `GITHUB_ENV`. The first kind commits the lock file that
+its own install wrote, so the install proves nothing about the file that was reviewed. The last kind sets the variable
+for the later steps. This is a choice: a job that commits something unrelated is skipped too, which is
+a missed case.
+
+**Environment.** For `uv sync`, the rule reads `UV_LOCKED` and `UV_FROZEN` from the step, job, or workflow `env`, and the
+most specific one wins. A value counts as set unless clap reads it as false: an empty value, `n`, `no`, `f`,
+`false`, `off`, or `0`
+([`str_to_bool.rs`](https://github.com/clap-rs/clap/blob/275db34ea9ac56b0f07bba784ab77a535bb492cc/clap_builder/src/util/str_to_bool.rs)).
+An expression counts as set. npm has no setting that freezes `npm install`
+([`lib/utils/config/definitions.js`](https://github.com/npm/cli/blob/a5fec08348add7e75fa2498e6a9efe608b20aa8b/lib/utils/config/definitions.js)).
+The rule does not read `bunfig.toml`, so a Bun install is reported even when `frozenLockfile` in that file freezes it.
+
+**What the rule cannot see.** It reads only the workflow file. It cannot tell whether the repository has a lock file, so
+a finding does not show that one exists. It cannot see inside a script that a step runs, such as `node updator.js`.
+
+**Why it matters.** A plain install accepts the lock file and changes it to match `package.json`, so the job builds
+dependencies that nobody reviewed. The frozen command fails instead. OWASP asks to enforce the lock file in the pipeline
+([CI/CD cheat
+sheet](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/CI_CD_Security_Cheat_Sheet.md?plain=1#L112)).
+
+**Example.**
+
+```yaml
+name: Build
+on:
+  push:
+    branches: [main]
+concurrency:
+  group: build-${{ github.ref }}
+permissions: {}
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Install dependencies
+        shell: bash
+        run: npm install
+```
+
+Compliant:
+
+```yaml
+name: Build
+on:
+  push:
+    branches: [main]
+concurrency:
+  group: build-${{ github.ref }}
+permissions: {}
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Install dependencies
+        shell: bash
+        run: npm ci
+```
+
+**How to fix.** Commit the lock file, then use the frozen command that the message names. The rule has no `--fix`. To
+ignore a finding, see [ignoring findings](../configuration.md#ignoring-findings).
+
+All fixtures for this rule: [examples](../rule-examples.md#unfrozen-install).
 
 ## `unverified-remote-script`
 
@@ -173,6 +293,125 @@ rewrite it. To ignore a finding, see
 [ignoring findings](../configuration.md#ignoring-findings).
 
 All fixtures for this rule: [examples](../rule-examples.md#unverified-remote-script).
+
+## `unsigned-release`
+
+Release assets uploaded by a workflow need a signature or an attestation in the same workflow.
+
+| Severity | Persona | Scope | Fix | Equivalent in |
+|---|---|---|---|---|
+| warning | auditor | workflow | none | none |
+
+**What it reports.** Each step that uploads release assets, when the workflow file has no signing step, no signature
+file among the uploads, and no call that may sign. An upload is one of these:
+
+- `softprops/action-gh-release` with a non-empty `files` input.
+- `ncipollo/release-action` with a non-empty `artifacts` input.
+- `actions/upload-release-asset` with its `asset_path` input.
+- `svenstaro/upload-release-action` with its `file` input.
+- A `run` step with `gh release create <tag> <file>...` or `gh release upload <tag> <file>...`. For `create`, one
+  operand is not an upload, because it may be the tag.
+
+A name that is nothing but a `${{ }}` expression does not count, because it proves no file. A name with text and an
+expression, such as `dist/app-${{ github.ref_name }}.tar.gz`, counts. The finding sits on the step's `uses:` or `run:`
+line, once per step.
+
+**What counts as signing.** Anywhere in the file, in any job:
+
+- A signature file among the names of an upload: `.asc`, `.minisig`, `.sig`, `.sign`, `.sigstore`, `.sigstore.json`, or
+  `.intoto.jsonl`. Scorecard's Signed-Releases probe counts the first six, and its documentation adds `.intoto.jsonl`.
+  This applies to every publisher, including a name with `${{ }}` before the extension.
+- An action: `actions/attest`, `actions/attest-build-provenance`, `actions/attest-sbom`,
+  `sigstore/gh-action-sigstore-python`, `goreleaser/goreleaser-action`, `pypa/gh-action-pypi-publish`, or
+  `crazy-max/ghaction-import-gpg`.
+- A command: `gpg` with `--sign`, `--clearsign`, `--detach-sign`, or `-s` or `-b`, including the abbreviations of
+  `--detach-sign` such as `--detach-sig`; `cosign sign-blob` or `cosign attest-blob`, with options before them allowed;
+  `minisign -S`; `codesign --sign` or `-s`; `signtool sign`; `apksigner sign`; `jarsigner` without `-verify`;
+  `goreleaser release`; and `npm publish`.
+
+A detached signature of a checksum file counts, because OpenSSF accepts "a signed manifest including each asset's
+cryptographic hashes". `cosign sign` signs images, not files, so it does not count.
+
+**Whole-file skips.** A job that calls a reusable workflow, and a step that calls a local action (`uses: ./...`), may
+sign inside a file this scan does not read. The rule does not read either one, so it gives no finding for the whole
+workflow.
+
+**Signers the file cannot confirm.** The GoReleaser action and `goreleaser release` sign when the GoReleaser
+configuration enables `signs`. PyPI attests by default with Trusted Publishing. `npm publish` generates provenance with
+Trusted Publishing or the `provenance` option. The import-gpg action imports a key that a later step may use. The file
+does not show whether these settings or steps apply, so the rule does not report the workflow.
+
+**Not reported, and why.** An SBOM alone does not prove a smell. OpenSSF OSPS-QA-02.02 asks for an SBOM for "all
+compiled released software assets", and the file does not show whether the assets are compiled. An `actions/attest-sbom`
+step counts as an attestation, so it satisfies this rule. Publishers the rule does not recognize, such as cargo-dist's
+`dist host` and other upload actions, are not reported.
+
+**Known false positive.** The rule cannot see signing done inside a build tool or a script that does not appear in the
+list above. An Android APK signed by a Gradle keystore is one example, and a macOS app signed inside a build script is
+another. A release with only that signing is reported. To ignore a finding, see [ignoring
+findings](../configuration.md#ignoring-findings).
+
+**What the sources say.** OpenSSF OSPS-BR-06.01: "When an official release is created, that release MUST be signed or
+accounted for in a signed manifest including each asset's cryptographic hashes"
+([`OSPS-BR.yaml`](https://github.com/ossf/security-baseline/blob/67734b36f91086e3ef187e4e08ee926b5d1c3ac8/baseline/OSPS-BR.yaml#L195)).
+OWASP CICD-SEC-9 recommends artifact signing and verification, with Sigstore and SLSA as examples
+([CICD-SEC-09](https://github.com/OWASP/www-project-top-10-ci-cd-security-risks/blob/74b2c790d5512998f232480dde61d4d42fa692ae/CICD-SEC-09-Improper-Artifact-Integrity-Validation.md)).
+The signature extensions come from Scorecard
+([`impl.go`](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/probes/releasesAreSigned/impl.go#L43)
+and [`checks.md`](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md#L643)).
+
+Publishers: softprops
+([`README.md`](https://github.com/softprops/action-gh-release/blob/81bcb42c54f46a088f17b147b5c05d4110f4e171/README.md#L92)),
+ncipollo
+([`README.md`](https://github.com/ncipollo/release-action/blob/4197432cf2a5d841d2b2bd8b3dff50ec1284542b/README.md#L20)),
+actions/upload-release-asset
+([`action.yml`](https://github.com/actions/upload-release-asset/blob/ef2adfe8cb8ebfa540930c452c576b3819990faa/action.yml#L8)),
+svenstaro
+([`README.md`](https://github.com/svenstaro/upload-release-action/blob/29e53e917877a24fad85510ded594ab3c9ca12de/README.md#L10)),
+and `gh release`
+([`create.go`](https://github.com/cli/cli/blob/6fa5b58fbc9b54cb7fd57e63ad6315864467598b/pkg/cmd/release/create/create.go#L82),
+[`upload.go`](https://github.com/cli/cli/blob/6fa5b58fbc9b54cb7fd57e63ad6315864467598b/pkg/cmd/release/upload/upload.go#L40)).
+
+Signers: `actions/attest`
+([`README.md`](https://github.com/actions/attest/blob/8328c6e79c9e5a3aad215ba0398509307198c365/README.md#L11)),
+`actions/attest-build-provenance`
+([`README.md`](https://github.com/actions/attest-build-provenance/blob/9d57eef8c06cd9d6b433effeeb7a6a77b3ff94ad/README.md#L9)),
+`actions/attest-sbom`
+([`README.md`](https://github.com/actions/attest-sbom/blob/4c8abdcbea4a6b66f70fd1169e70af4bf5b13701/README.md#L10)),
+`sigstore/gh-action-sigstore-python`
+([`README.md`](https://github.com/sigstore/gh-action-sigstore-python/blob/8e4c09de85da1cf66a669af499d63732eeb28399/README.md#L8)),
+`goreleaser/goreleaser-action`
+([`README.md`](https://github.com/goreleaser/goreleaser-action/blob/b03eb69ccd2fde0f105714b562641f3b8d8850ab/README.md#L152)),
+`pypa/gh-action-pypi-publish`
+([`README.md`](https://github.com/pypa/gh-action-pypi-publish/blob/291acab77c1c711c0667da4695ad2f428dcf00f3/README.md#L118)),
+`crazy-max/ghaction-import-gpg`
+([`README.md`](https://github.com/crazy-max/ghaction-import-gpg/blob/d841757ac5238e3fe43026108ae9f7496cc95157/README.md#L10)),
+`cosign` `sign-blob` and `attest-blob`
+([`cosign_attest-blob.md`](https://github.com/sigstore/cosign/blob/f3f035b91096657a55e06b250a0c60218b92c76d/doc/cosign_attest-blob.md)),
+`minisign`
+([`minisign.1`](https://github.com/jedisct1/minisign/blob/96eba7c33b85d3861f8a2be532ec8dca65c382b7/share/man/man1/minisign.1)),
+`codesign`
+([`codesign.1.html`](https://github.com/keith/xcode-man-pages/blob/c69a3ad8c757ab11c521842ba21c0b1620869c02/docs/codesign.1.html#L314)),
+`signtool`
+([`signtool.md`](https://github.com/MicrosoftDocs/win32/blob/bc82a65f74ef2c4f2f44a3d7db5f7cfebfdc3583/desktop-src/SecCrypto/signtool.md#L40)),
+`apksigner` ([Android developers](https://developer.android.com/tools/apksigner)), `jarsigner`
+([Oracle](https://docs.oracle.com/en/java/javase/21/docs/specs/man/jarsigner.html)), `goreleaser release`
+([`release.go`](https://github.com/goreleaser/goreleaser/blob/241b44bb91dbdcf324efc717386aa976de7b05cf/cmd/release.go#L48)
+and
+[`sign.md`](https://github.com/goreleaser/goreleaser/blob/241b44bb91dbdcf324efc717386aa976de7b05cf/www/content/customization/sign/sign.md)),
+`npm publish`
+([`definitions.js`](https://github.com/npm/cli/blob/7acc37758c66bd6c7fb04d80e21b61c2e886a71a/workspaces/config/lib/definitions/definitions.js#L2007)),
+and `gpg` ([`gpg.texi`](https://github.com/gpg/gnupg/blob/a17cd7e9089bb4b89cb0edc5731778c4d1906a0f/doc/gpg.texi#L137)).
+The manual does not list abbreviations of `--detach-sign` on the command line, so `--detach-sig` and `--detach-si` were
+checked by running gpg 2.4.4, which signs with both. The manual's wording on abbreviation ([line
+4181](https://github.com/gpg/gnupg/blob/a17cd7e9089bb4b89cb0edc5731778c4d1906a0f/doc/gpg.texi#L4181)) implies it.
+
+**How to fix.** Add a step that signs or attests the assets before the upload, in the same workflow, and give its job
+the permissions it needs. For example, `actions/attest-build-provenance` with `subject-path` needs `id-token: write` and
+`attestations: write` ([`oidc-missing-permission`](permissions-secrets.md#oidc-missing-permission)). The rule has no
+`--fix`. To ignore a finding, see [ignoring findings](../configuration.md#ignoring-findings).
+
+All fixtures for this rule: [examples](../rule-examples.md#unsigned-release).
 
 ## `typosquatted-action`
 
@@ -271,8 +510,8 @@ left to [`impostor-commit`](#impostor-commit)
 
 **Why it matters.** GitHub asks you to "Pin references to actions to a commit SHA in your workflow files", and warns
 that "a tag can be moved or deleted if a bad actor gains access to the repository storing the action"
-([secure-use.md:145](https://github.com/github/docs/blob/44f009da482ef1470b37ffea456821014d892a1f/content/actions/reference/security/secure-use.md#L145),
-[secure-use.md:151](https://github.com/github/docs/blob/44f009da482ef1470b37ffea456821014d892a1f/content/actions/reference/security/secure-use.md#L151)),
+([secure-use.md:145](https://github.com/github/docs/blob/3307f9dad9f9392d39c84fdb612f0c4046bbcc41/content/actions/reference/security/secure-use.md#L145),
+[secure-use.md:151](https://github.com/github/docs/blob/3307f9dad9f9392d39c84fdb612f0c4046bbcc41/content/actions/reference/security/secure-use.md#L151)),
 which [the GitHub guidance page](../github-guidance.md#secrets-pinning-and-the-actions-you-trust) maps to this rule.
 
 **Example.**
@@ -463,7 +702,7 @@ as `@v4` is first resolved to the full release tag on the same commit, because t
 [GitHub Advisory Database](https://docs.github.com/en/rest/security-advisories/global-advisories) for the `actions`
 ecosystem, which records published vulnerabilities in the actions you call. GitHub also notes that Dependabot "will
 not create alerts for actions pinned to SHA values"
-([secure-use.md:336](https://github.com/github/docs/blob/44f009da482ef1470b37ffea456821014d892a1f/content/actions/reference/security/secure-use.md#L336)),
+([secure-use.md:336](https://github.com/github/docs/blob/3307f9dad9f9392d39c84fdb612f0c4046bbcc41/content/actions/reference/security/secure-use.md#L336)),
 so a pinned workflow gets no alert without a check like this one.
 
 **Example.**
@@ -641,7 +880,7 @@ it produces no finding.
 
 **Why it matters.** GitHub asks that, "When selecting a SHA, you should verify it is from the action's repository and
 not a repository fork"
-([actions-pin-commit-sha.md:1](https://github.com/github/docs/blob/44f009da482ef1470b37ffea456821014d892a1f/data/reusables/actions/actions-pin-commit-sha.md#L1)),
+([actions-pin-commit-sha.md:1](https://github.com/github/docs/blob/3307f9dad9f9392d39c84fdb612f0c4046bbcc41/data/reusables/actions/actions-pin-commit-sha.md#L1)),
 because a fork's commit runs the fork's code under the trusted repository's name. zizmor's `impostor-commit` audit
 covers the same check.
 
@@ -758,8 +997,8 @@ Dependabot updates should wait for a minimum release age.
 
 **Why it matters.** `cooldown` lets updates be "delayed for a configurable number of days", and a new version "is
 not considered for a version update until 3 days after its release"
-([dependabot-options-reference.md:185](https://github.com/github/docs/blob/44f009da482ef1470b37ffea456821014d892a1f/content/code-security/reference/supply-chain-security/dependabot-options-reference.md#L185),
-[dependabot-options-reference.md:194](https://github.com/github/docs/blob/44f009da482ef1470b37ffea456821014d892a1f/content/code-security/reference/supply-chain-security/dependabot-options-reference.md#L194)),
+([dependabot-options-reference.md:185](https://github.com/github/docs/blob/3307f9dad9f9392d39c84fdb612f0c4046bbcc41/content/code-security/reference/supply-chain-security/dependabot-options-reference.md#L185),
+[dependabot-options-reference.md:194](https://github.com/github/docs/blob/3307f9dad9f9392d39c84fdb612f0c4046bbcc41/content/code-security/reference/supply-chain-security/dependabot-options-reference.md#L194)),
 so the window is the time a malicious release has to be found before the update reaches the repository. zizmor's
 `dependabot-cooldown` audit checks the same setting.
 

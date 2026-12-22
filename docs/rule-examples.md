@@ -252,6 +252,300 @@ jobs:
       - run: pnpm --package cowsay@1.6.0 -c dlx 'echo hi | cowsay'
 ```
 
+## `unfrozen-install`
+
+Installs must fail on a lock file that does not match the manifest, not accept it.
+
+**Non-compliant**
+
+`tests/fixtures/rules/unfrozen-install.before.yml`
+
+```yaml
+name: Unfrozen installs
+on: [push]
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: npm install # expect: unfrozen-install
+      - run: npm i # expect: unfrozen-install
+      - run: npm isntall --omit=dev # expect: unfrozen-install
+      - run: npm --prefix ./tools install # expect: unfrozen-install
+      - run: npm install --workspace packages/app # expect: unfrozen-install
+      - run: npm install > install.log # expect: unfrozen-install
+      - run: npm install --no-save # expect: unfrozen-install
+      - run: pnpm install --no-frozen-lockfile # expect: unfrozen-install
+      - run: pnpm i --no-frozen-lockfile --filter web # expect: unfrozen-install
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm install
+      - run: yarn install
+      - run: npm ci
+      - run: npm install-clean
+      - run: npm install -g
+      - run: npm install -g typescript
+      - run: npm install typescript
+      - run: npm install ./packages/lib
+      - run: npm install ./pkg.tgz
+      - run: npm install "$PACKAGE_SPEC"
+      - run: npm install ${{ inputs.package }}
+      - run: npm install --package-lock-only
+  bun:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: bun install # expect: unfrozen-install
+      - run: bun i # expect: unfrozen-install
+      - run: bun install --dry-run # expect: unfrozen-install
+      - run: bun install --frozen-lockfile
+      - run: bun install --production
+      - run: bun install -p
+      - run: bun install --prod
+      - run: bun install --immutable
+      - run: bun ci
+      - run: bun install react
+      - run: bun install -g cowsay
+      - run: bun install --lockfile-only
+  uv:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: uv sync # expect: unfrozen-install
+      - run: uv sync --python 3.12 # expect: unfrozen-install
+      - run: uv sync --no-locked # expect: unfrozen-install
+      - run: uv sync --locked
+      - run: uv sync --frozen
+      - run: uv pip sync requirements.txt
+  pipenv:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: pipenv install # expect: unfrozen-install
+      - run: pipenv install --ignore-pipfile # expect: unfrozen-install
+      - run: pipenv install --deploy
+      - run: pipenv install --skip-lock # expect: unfrozen-install
+      - run: pipenv sync
+      - run: pipenv install requests
+      - run: pipenv install -r requirements.txt
+  env-unset-by-value:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      UV_LOCKED: "0"
+    steps:
+      - run: uv sync # expect: unfrozen-install
+  env-set-in-job:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      UV_LOCKED: "1"
+    steps:
+      - run: uv sync
+  env-set-in-step:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: uv sync
+        env:
+          UV_FROZEN: "1"
+  env-no-override:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      UV_LOCKED: "1"
+    steps:
+      - run: uv sync --no-locked --no-frozen # expect: unfrozen-install
+  env-expression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      UV_LOCKED: ${{ vars.LOCKED }}
+    steps:
+      - run: uv sync
+  env-written-to-github-env:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: echo "UV_LOCKED=1" >> "${GITHUB_ENV}"
+      - run: uv sync
+  commits-with-git:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: npm install
+      - run: git commit -am "Update lock file"
+  opens-pull-request:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: npm install
+      - uses: peter-evans/create-pull-request@v7
+  commits-with-git-auto-commit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: npm install
+      - uses: stefanzweifel/git-auto-commit-action@v5
+  commits-with-add-and-commit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: npm install
+      - uses: EndBug/add-and-commit@v9
+  other-owner-same-name:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: npm install # expect: unfrozen-install
+      - uses: acme/git-auto-commit-action@v5
+```
+
+**Compliant**
+
+`tests/fixtures/rules/unfrozen-install.clean.yml`
+
+```yaml
+name: Unfrozen installs
+on: [push]
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: npm ci
+      - run: npm ci
+      - run: npm ci --omit=dev
+      - run: npm --prefix ./tools ci
+      - run: npm ci
+      - run: npm ci
+      - run: npm ci
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm i --frozen-lockfile --filter web
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm install
+      - run: yarn install
+      - run: npm ci
+      - run: npm install-clean
+      - run: npm install -g
+      - run: npm install -g typescript
+      - run: npm install typescript
+      - run: npm install ./packages/lib
+      - run: npm install ./pkg.tgz
+      - run: npm install "$PACKAGE_SPEC"
+      - run: npm install ${{ inputs.package }}
+      - run: npm install --package-lock-only
+  bun:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: bun ci
+      - run: bun ci
+      - run: bun ci
+      - run: bun install --frozen-lockfile
+      - run: bun install --production
+      - run: bun install -p
+      - run: bun install --prod
+      - run: bun install --immutable
+      - run: bun ci
+      - run: bun install react
+      - run: bun install -g cowsay
+      - run: bun install --lockfile-only
+  uv:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: uv sync --locked
+      - run: uv sync --python 3.12 --locked
+      - run: uv sync --locked
+      - run: uv sync --locked
+      - run: uv sync --frozen
+      - run: uv pip sync requirements.txt
+  pipenv:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: pipenv install --deploy
+      - run: pipenv install --deploy
+      - run: pipenv install --deploy
+      - run: pipenv install --deploy
+      - run: pipenv sync
+      - run: pipenv install requests
+      - run: pipenv install -r requirements.txt
+  env-unset-by-value:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      UV_LOCKED: "1"
+    steps:
+      - run: uv sync
+  env-set-in-job:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      UV_LOCKED: "1"
+    steps:
+      - run: uv sync
+  env-set-in-step:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: uv sync
+        env:
+          UV_FROZEN: "1"
+  env-no-override:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      UV_LOCKED: "1"
+    steps:
+      - run: uv sync --locked --no-frozen
+  env-expression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      UV_LOCKED: ${{ vars.LOCKED }}
+    steps:
+      - run: uv sync
+  env-written-to-github-env:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: echo "UV_LOCKED=1" >> "${GITHUB_ENV}"
+      - run: uv sync
+  commits-with-git:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: npm install
+      - run: git commit -am "Update lock file"
+  opens-pull-request:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: npm install
+      - uses: peter-evans/create-pull-request@v7
+  commits-with-git-auto-commit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: npm install
+      - uses: stefanzweifel/git-auto-commit-action@v5
+  commits-with-add-and-commit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: npm install
+      - uses: EndBug/add-and-commit@v9
+  other-owner-same-name:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: npm ci
+      - uses: acme/git-auto-commit-action@v5
+```
+
 ## `unverified-remote-script`
 
 Downloaded scripts must not run before their integrity is checked.
@@ -403,6 +697,258 @@ jobs:
       - uses: acme/actions@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   reuse:
     uses: docker/workflows/.github/workflows/build.yml@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+```
+
+## `unsigned-release`
+
+Release assets uploaded by a workflow need a signature or an attestation in the same workflow.
+
+**Non-compliant**
+
+`tests/fixtures/rules/unsigned-release.before.yml`
+
+```yaml
+name: Unsigned releases
+on:
+  push:
+    tags: ["v*"]
+permissions: {}
+jobs:
+  softprops-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4 # expect: unsigned-release
+        with:
+          files: dist/*
+          fail_on_unmatched_files: true
+  ncipollo-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: ncipollo/release-action@4197432cf2a5d841d2b2bd8b3dff50ec1284542b # expect: unsigned-release
+        with:
+          artifacts: "dist/*.tar.gz,dist/*.zip"
+  gh-upload:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: gh release upload "${GITHUB_REF_NAME}" dist/* --repo "${GITHUB_REPOSITORY}" # expect: unsigned-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+  gh-create:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: gh release create "${GITHUB_REF_NAME}" dist/*.tar.gz --verify-tag # expect: unsigned-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+  files-from-output:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      # The files come from an expression, so the file does not show that any is uploaded.
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          files: ${{ steps.pack.outputs.files }}
+          fail_on_unmatched_files: true
+  notes-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          body: Release notes only
+      # One operand is the tag or a file, and the file does not show which.
+      - run: gh release create dist/*.tar.gz
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+      - run: gh release create "${GITHUB_REF_NAME}" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+  upload-release-asset:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/upload-release-asset@ef2adfe8cb8ebfa540930c452c576b3819990faa # expect: unsigned-release
+        with:
+          asset_path: dist/app.tar.gz
+  svenstaro-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: svenstaro/upload-release-action@29e53e917877a24fad85510ded594ab3c9ca12de # expect: unsigned-release
+        with:
+          file: dist/app.zip
+  mixed-name:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4 # expect: unsigned-release
+        with:
+          files: dist/app-${{ github.ref_name }}.tar.gz
+          fail_on_unmatched_files: true
+  asset-from-output:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      # Nothing but an expression names the file, so the rule does not count it as an upload.
+      - uses: actions/upload-release-asset@ef2adfe8cb8ebfa540930c452c576b3819990faa
+        with:
+          asset_path: ${{ steps.pack.outputs.path }}
+```
+
+**Compliant**
+
+`tests/fixtures/rules/unsigned-release.clean.yml`
+
+```yaml
+name: Unsigned releases
+on:
+  push:
+    tags: ["v*"]
+permissions: {}
+jobs:
+  attest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      # One signing step in an earlier job covers the uploads of the whole workflow.
+      - uses: actions/attest-build-provenance@9d57eef8c06cd9d6b433effeeb7a6a77b3ff94ad
+        with:
+          subject-path: dist/*
+  softprops-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          files: dist/*
+          fail_on_unmatched_files: true
+  ncipollo-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: ncipollo/release-action@4197432cf2a5d841d2b2bd8b3dff50ec1284542b
+        with:
+          artifacts: "dist/*.tar.gz,dist/*.zip"
+  gh-upload:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: gh release upload "${GITHUB_REF_NAME}" dist/* --repo "${GITHUB_REPOSITORY}"
+        env:
+          GH_TOKEN: ${{ github.token }}
+  gh-create:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: gh release create "${GITHUB_REF_NAME}" dist/*.tar.gz --verify-tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+  files-from-output:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      # The files come from an expression, so the file does not show that any is uploaded.
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          files: ${{ steps.pack.outputs.files }}
+          fail_on_unmatched_files: true
+  notes-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          body: Release notes only
+      # One operand is the tag or a file, and the file does not show which.
+      - run: gh release create dist/*.tar.gz
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+      - run: gh release create "${GITHUB_REF_NAME}" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+  upload-release-asset:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/upload-release-asset@ef2adfe8cb8ebfa540930c452c576b3819990faa
+        with:
+          asset_path: dist/app.tar.gz
+  svenstaro-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: svenstaro/upload-release-action@29e53e917877a24fad85510ded594ab3c9ca12de
+        with:
+          file: dist/app.zip
+  mixed-name:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          files: dist/app-${{ github.ref_name }}.tar.gz
+          fail_on_unmatched_files: true
+  asset-from-output:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      # Nothing but an expression names the file, so the rule does not count it as an upload.
+      - uses: actions/upload-release-asset@ef2adfe8cb8ebfa540930c452c576b3819990faa
+        with:
+          asset_path: ${{ steps.pack.outputs.path }}
 ```
 
 ## `script-injection`
@@ -605,6 +1151,116 @@ runs:
       run: gh pr edit --add-label "$HEAD_REF"
 ```
 
+## `workflow-input-injection`
+
+String inputs of workflow_dispatch and workflow_call must not be expanded into scripts with `${{ }}`.
+
+**Non-compliant**
+
+`tests/fixtures/rules/workflow-input-injection.before.yml`
+
+```yaml
+name: Workflow inputs
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        type: string
+        required: true
+      dry_run:
+        type: boolean
+      retries:
+        type: number
+      level:
+        type: choice
+        options: [info, debug]
+      target:
+        type: environment
+      note: {}
+      bare:
+      mode:
+        type: string
+  workflow_call:
+    inputs:
+      label:
+        type: string
+      mode:
+        type: boolean
+      plain: {}
+permissions: {}
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: echo "${{ inputs.version }}" # expect: workflow-input-injection
+      - run: echo "${{ inputs.label }}" # expect: workflow-input-injection
+      - run: echo "${{ INPUTS.Version }}" # expect: workflow-input-injection
+      - run: echo "${{ inputs['version'] }}" # expect: workflow-input-injection
+      - run: echo "${{ github.event.inputs.version }}" # expect: workflow-input-injection
+      - run: echo "${{ inputs.version || 'latest' }}" # expect: workflow-input-injection
+      - uses: actions/github-script@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          script: | # expect: workflow-input-injection
+            console.log("${{ inputs.version }}")
+      # A `workflow_dispatch` input with no type is a string. Boolean, number, choice, and environment
+      # inputs are not reported, nor are undeclared inputs, a `workflow_call` input with no type (the
+      # schema requires one), or an input whose declarations disagree (`mode`).
+      - run: echo "${{ inputs.note }}" # expect: workflow-input-injection
+      - run: echo "${{ inputs.bare }}" # expect: workflow-input-injection
+      - run: echo "${{ inputs.plain }}"
+      - run: echo "${{ inputs.dry_run }} ${{ inputs.retries }} ${{ inputs.level }} ${{ inputs.target }}"
+      - run: echo "${{ inputs.undeclared }} ${{ inputs.mode }}"
+      # A comparison, `!`, `&&`, or a call yields a boolean or another value, so the input does not reach the script.
+      - run: echo "${{ inputs.version == 'x' && 'a' || 'b' }} ${{ inputs.version != '' }}"
+      - run: echo "${{ !inputs.version }} ${{ contains(inputs.version, 'x') }}"
+      - run: echo "${{ inputs.version && 'a' || 'b' }}"
+      # script-injection reports a title read through `github.event.inputs`, so this rule does not repeat it.
+      - run: echo "${{ github.event.inputs.title }}"
+      - uses: example/action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          title: ${{ inputs.version }}
+      - env:
+          VERSION: ${{ inputs.version }}
+        run: echo "$VERSION"
+```
+
+**Compliant**
+
+`tests/fixtures/rules/workflow-input-injection.clean.yml`
+
+```yaml
+name: Workflow inputs
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        type: string
+        required: true
+      dry_run:
+        type: boolean
+  workflow_call:
+    inputs:
+      label:
+        type: string
+permissions: {}
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - env:
+          VERSION: ${{ inputs.version }}
+          LABEL: ${{ inputs.label || 'latest' }}
+        run: echo "$VERSION $LABEL"
+      - run: echo "${{ inputs.dry_run }}"
+      - uses: actions/github-script@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        env:
+          VERSION: ${{ inputs.version }}
+        with:
+          script: console.log(process.env.VERSION)
+```
+
 ## `github-env-injection`
 
 GITHUB_ENV and GITHUB_PATH must not be written from untrusted data or in privileged runs.
@@ -792,6 +1448,529 @@ jobs:
       - run: |
           git fetch origin main
           echo "see https://github.com/${{ github.repository }}/pull/${{ github.event.number }}"
+```
+
+## `unchecked-comment-actor`
+
+Jobs an issue comment starts must check who commented before they use secrets or write access.
+
+**Non-compliant**
+
+`tests/fixtures/rules/unchecked-comment-actor.before.yml`
+
+```yaml
+name: Comment commands
+on:
+  issue_comment:
+    types: [created]
+permissions: {}
+jobs:
+  deploy: # expect: unchecked-comment-actor
+    if: github.event.comment.body == '/deploy'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - run: make deploy
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  inherit: # expect: unchecked-comment-actor
+    uses: ./.github/workflows/release.yml
+    secrets: inherit
+  write-all: # expect: unchecked-comment-actor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: write-all
+    steps:
+      - run: make comment
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: echo "gate"
+  # A condition of a job it needs does not reach this job unless the gate checks the actor.
+  publish: # expect: unchecked-comment-actor
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make publish
+  # The job names the event, and the condition still runs it for a comment.
+  agent: # expect: unchecked-comment-actor
+    if: github.event_name == 'issue_comment' && contains(github.event.comment.body, '@agent')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - run: make agent
+  # `||` keeps a branch that runs for the comment, so the event does not exclude the job.
+  sync: # expect: unchecked-comment-actor
+    if: github.event_name != 'issue_comment' || contains(github.event.comment.body, '/sync')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: make sync
+        env:
+          SYNC_KEY: ${{ secrets.SYNC_KEY }}
+  # The `workflow_dispatch` alternative cannot hold for a comment, but the comment one checks nobody.
+  dispatch-or-body: # expect: unchecked-comment-actor
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.comment.body, '/release')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make release
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  # `!=` excludes one bot and lets every other person in.
+  inequality-only: # expect: unchecked-comment-actor
+    if: github.actor != 'dependabot[bot]' && contains(github.event.comment.body, '/deploy')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make deploy
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  # One alternative of `||` lets everyone through.
+  or-alternative: # expect: unchecked-comment-actor
+    if: github.actor == 'alice' || github.event.comment.body == '/deploy'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make deploy
+  # The issue's and the pull request's author are other people than the commenter.
+  issue-role: # expect: unchecked-comment-actor
+    if: github.event.issue.author_association == 'OWNER'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make deploy
+  pull-request-role: # expect: unchecked-comment-actor
+    if: github.event.pull_request.author_association == 'MEMBER'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make deploy
+  # The PR-Agent action runs with write access and an API key, and its docs name no actor check.
+  pr-agent: # expect: unchecked-comment-actor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: Codium-ai/pr-agent@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        env:
+          OPENAI_KEY: ${{ secrets.OPENAI_API_KEY }}
+  # Bots are let through by `allowed_bots`, so the action's write check does not apply to them.
+  claude-bots: # expect: unchecked-comment-actor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: anthropics/claude-code-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          allowed_bots: '*'
+  # A cycle of `needs` checks nothing, so the job after it stays reported.
+  loop-a:
+    needs: loop-b
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: echo "a"
+  loop-b:
+    needs: loop-a
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: echo "b"
+  cycled: # expect: unchecked-comment-actor
+    needs: loop-a
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make publish
+  # Only the automatic token, with read access: nothing for this rule to protect.
+  token-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - run: gh api "repos/${GITHUB_REPOSITORY}"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+```
+
+**Compliant**
+
+`tests/fixtures/rules/unchecked-comment-actor.clean.yml`
+
+```yaml
+name: Comment commands
+on:
+  issue_comment:
+    types: [created]
+  push:
+    branches: [main]
+permissions: {}
+jobs:
+  # Comment bots answer any commenter, so `issues`, `pull-requests`, and `discussions` writes do not count.
+  triage:
+    if: github.event.comment.body == '/triage'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      issues: write
+      pull-requests: write
+      discussions: write
+    steps:
+      - run: gh issue edit "${NUMBER}" --add-label triage
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.issue.number }}
+  member-only:
+    if: github.event.comment.author_association == 'MEMBER' && github.event.comment.body == '/deploy'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make deploy
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  listed-actors:
+    if: ${{ contains(fromJSON('["alice","bob"]'), github.event.comment.user.login) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make deploy
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  step-checks-actor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - if: github.actor == 'alice'
+        run: make deploy
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  environment-gated:
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make deploy
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  lookup-by-script:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: |
+          level=$(gh api "repos/${GITHUB_REPOSITORY}/collaborators/${ACTOR}/permission" --jq .permission)
+          test "$level" = admin
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.event.comment.user.login }}
+      - run: make deploy
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  lookup-by-action:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: example-org/check-user-permission@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - run: make deploy
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  # The action refuses commenters without write access, and no bypass input is set.
+  claude-default:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: anthropics/claude-code-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          prompt: Review this comment
+  # The commenter's role, read through `env`, is a check the job can make.
+  env-role:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      ASSOC: ${{ github.event.comment.author_association }}
+    steps:
+      - run: test "$ASSOC" = MEMBER && make deploy
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  script-role:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/github-script@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          script: |
+            if (context.payload.comment.author_association !== 'MEMBER') core.setFailed('not a member');
+      - run: make deploy
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  checked-by-gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    if: github.event.comment.author_association == 'OWNER'
+    steps:
+      - run: echo "gate"
+  # The gate is two jobs back, and a skipped gate skips every job after it.
+  middle:
+    needs: checked-by-gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: echo "middle"
+  transitive:
+    needs: middle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make publish
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  publish:
+    needs: checked-by-gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make publish
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  # A job that names the event may not run for the comment, so it is not an outsider's job.
+  push-only:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make release
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  # The `workflow_dispatch` alternative cannot hold for a comment, so the actor check of the other holds.
+  dispatch-or-actor:
+    if: github.event_name == 'workflow_dispatch' || github.actor == 'tagbot'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make release
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  # Only `push` runs this job, so the comment cannot start it.
+  push-and-main:
+    if: github.event_name != 'issue_comment' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make release
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  read-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - run: make test
+```
+
+## `unchecked-label-actor`
+
+Jobs a label starts must check who applied the label before they use secrets or write access.
+
+**Non-compliant**
+
+`tests/fixtures/rules/unchecked-label-actor.before.yml`
+
+```yaml
+name: Label triggers
+on:
+  pull_request_target:
+    types: [labeled]
+permissions: {}
+jobs:
+  # The label's name says what was requested, not who requested it.
+  preview: # expect: unchecked-label-actor
+    if: github.event.label.name == 'safe to test'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - run: make preview
+        env:
+          PREVIEW_TOKEN: ${{ secrets.PREVIEW_TOKEN }}
+  # A head SHA pins the code, but it does not show who applied the label.
+  review-build: # expect: unchecked-label-actor
+    if: github.event.label.name == 'reviewed'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: make build
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+  # Only the automatic token with read access: nothing for this rule to protect.
+  token-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - run: make test
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+```
+
+**Compliant**
+
+`tests/fixtures/rules/unchecked-label-actor.clean.yml`
+
+```yaml
+name: Label triggers
+on:
+  pull_request_target:
+    types: [labeled, unlabeled]
+permissions: {}
+jobs:
+  sender-only:
+    if: github.event.sender.login == 'maintainer'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make publish
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+  step-checks-actor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - if: contains(fromJSON('["maintainer","release-bot"]'), github.triggering_actor)
+        run: make publish
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+  environment-gated:
+    environment: preview
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make preview
+        env:
+          PREVIEW_TOKEN: ${{ secrets.PREVIEW_TOKEN }}
+  lookup-by-script:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/github-script@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          script: |
+            const { data } = await github.rest.repos.getCollaboratorPermissionLevel({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              username: context.payload.sender.login,
+            });
+            if (data.permission !== 'admin') core.setFailed('not an admin');
+      - run: make publish
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+  checked-by-gate:
+    if: github.event.sender.login == 'maintainer'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: echo "gate"
+  publish:
+    needs: checked-by-gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make publish
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+  # A comment bot's `pull-requests` write does not count, and it reads no secret.
+  comment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pull-requests: write
+    steps:
+      - run: gh pr comment "${NUMBER}" --body "Queued"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.number }}
+  # Nothing here is privileged: it reads no secret and writes nothing.
+  label-gate:
+    if: github.event.label.name == 'reviewed'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - run: make lint
 ```
 
 ## `dangerous-trigger`
@@ -1033,7 +2212,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/cache@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # expect: cache-poisoning
+      # The release restore, and `~/.cargo` covers `credentials.toml`.
+      - uses: actions/cache@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # expect: cache-poisoning, cache-poisoning
         with:
           path: ~/.cargo
           key: cargo
@@ -1255,6 +2435,154 @@ jobs:
         run: make publish
 ```
 
+## `privileged-container`
+
+Containers should not run with `--privileged` in `options`, which gives them every capability and host device.
+
+**Non-compliant**
+
+`tests/fixtures/rules/privileged-container.before.yml`
+
+```yaml
+name: Privileged containers
+on: push
+permissions: {}
+jobs:
+  job-container:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --privileged # expect: privileged-container
+    steps:
+      - run: echo job
+  job-container-true:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --privileged=true # expect: privileged-container
+    steps:
+      - run: echo true
+  service:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    services:
+      dind:
+        image: docker:dind
+        options: --privileged # expect: privileged-container
+    steps:
+      - run: echo service
+  among-others:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --cpus 1 --privileged --memory 1g # expect: privileged-container
+    steps:
+      - run: echo others
+  last-wins-true:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --privileged=false --privileged # expect: privileged-container
+    steps:
+      - run: echo last
+  self-hosted:
+    runs-on: [self-hosted, linux]
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --privileged # expect: privileged-container
+    steps:
+      - run: echo self-hosted
+  expression-after:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --privileged ${{ matrix.extra }} # expect: privileged-container
+    steps:
+      - run: echo after
+```
+
+**Compliant**
+
+`tests/fixtures/rules/privileged-container.clean.yml`
+
+```yaml
+name: Unprivileged containers
+on: push
+permissions: {}
+jobs:
+  explicit-false:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --privileged=false
+    steps:
+      - run: echo false
+  last-wins-false:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --privileged --privileged=false
+    steps:
+      - run: echo last
+  quoted-label:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --label "x --privileged"
+    steps:
+      - run: echo label
+  name-value:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    services:
+      db:
+        image: postgres:16
+        options: --name --privileged
+    steps:
+      - run: echo name
+  other-options:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --cpus 1 --health-cmd pg_isready
+    steps:
+      - run: echo other
+  expression-before:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: ${{ matrix.flags }} --privileged
+    steps:
+      - run: echo before
+  expression-glued:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --privileged${{ matrix.suffix }}
+    steps:
+      - run: echo glued
+  invalid-value:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --privileged=yes
+    steps:
+      - run: echo invalid
+```
+
 ## `missing-permissions-block`
 
 Jobs must declare GITHUB_TOKEN permissions instead of relying on defaults.
@@ -1308,9 +2636,793 @@ jobs:
     uses: ./.github/workflows/reusable.yml
 ```
 
+## `oidc-missing-permission`
+
+A step that needs an OIDC token or an attestation needs its scopes in the job's permissions.
+
+**Non-compliant**
+
+`tests/fixtures/rules/oidc-missing-permission.before.yml`
+
+```yaml
+name: OIDC missing permission
+on: [push]
+jobs:
+  aws-without-grant:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6 # expect: oidc-missing-permission
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-empty-block:
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6 # expect: oidc-missing-permission
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-read-all:
+    runs-on: ubuntu-24.04
+    permissions: read-all
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6 # expect: oidc-missing-permission
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-write-all:
+    runs-on: ubuntu-24.04
+    permissions: write-all
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-chaining:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          role-chaining: true
+          aws-region: us-east-1
+  aws-token-file:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          web-identity-token-file: /tmp/token
+          aws-region: us-east-1
+  aws-mode-from-expression:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          role-chaining: ${{ inputs.chain }}
+          aws-region: us-east-1
+  aws-static-keys:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-east-1
+  google-without-grant:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: google-github-actions/auth@v3 # expect: oidc-missing-permission
+        with:
+          workload_identity_provider: projects/1/locations/global/workloadIdentityPools/p/providers/g
+          service_account: deploy@example.iam.gserviceaccount.com
+  google-key-file:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: google-github-actions/auth@v3
+        with:
+          credentials_json: ${{ secrets.GOOGLE_CREDENTIALS }}
+  azure-without-grant:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: azure/login@v3 # expect: oidc-missing-permission
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+  azure-creds:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: azure/login@v3
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+  pypi-without-grant:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: pypa/gh-action-pypi-publish@release/v1 # expect: oidc-missing-permission
+  pypi-with-password:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_API_TOKEN }}
+  vault-jwt:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: hashicorp/vault-action@v3 # expect: oidc-missing-permission
+        with:
+          method: jwt
+          url: https://vault.example.com:8200
+          role: deploy
+  vault-private-key:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: hashicorp/vault-action@v3
+        with:
+          method: jwt
+          role: deploy
+          jwtPrivateKey: ${{ secrets.JWT_PRIVATE_KEY }}
+  vault-approle:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: hashicorp/vault-action@v3
+        with:
+          method: approle
+          roleId: ${{ secrets.VAULT_ROLE_ID }}
+          secretId: ${{ secrets.VAULT_SECRET_ID }}
+  attest-without-attestations:
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/attest-build-provenance@v4 # expect: oidc-missing-permission
+        with:
+          subject-path: dist/app
+  attest-without-grant:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/attest@v4 # expect: oidc-missing-permission
+        with:
+          subject-path: dist/app
+  attest-granted:
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+      contents: read
+      attestations: write
+    steps:
+      - uses: actions/attest@v4
+        with:
+          subject-path: dist/app
+  sbom-without-grant:
+    runs-on: ubuntu-24.04
+    permissions:
+      attestations: write
+      contents: read
+    steps:
+      - uses: actions/attest-sbom@v4 # expect: oidc-missing-permission
+        with:
+          subject-path: dist/app
+          sbom-path: sbom.json
+  pages-without-grant:
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+    steps:
+      - uses: actions/deploy-pages@v4 # expect: oidc-missing-permission
+  pages-granted:
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/deploy-pages@v4
+  no-permissions-anywhere:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  reusable-call:
+    uses: ./.github/workflows/deploy.yml
+    permissions:
+      contents: read
+  aws-self-hosted-runner:
+    runs-on: self-hosted
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-custom-label:
+    runs-on: [self-hosted, linux]
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-runner-expression:
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-job-env-token-file:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      AWS_WEB_IDENTITY_TOKEN_FILE: /tmp/token
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-step-env-role-chaining:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        env:
+          ROLE_CHAINING: "true"
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-earlier-run-sets-key:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - run: echo "AWS_ACCESS_KEY_ID=${{ secrets.AWS_ACCESS_KEY_ID }}" >> "${GITHUB_ENV}"
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-second-step-of-job:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6 # expect: oidc-missing-permission
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+```
+
+**Compliant**
+
+`tests/fixtures/rules/oidc-missing-permission.clean.yml`
+
+```yaml
+name: OIDC missing permission
+on: [push]
+jobs:
+  aws-without-grant:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-empty-block:
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-read-all:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-write-all:
+    runs-on: ubuntu-24.04
+    permissions: write-all
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-chaining:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          role-chaining: true
+          aws-region: us-east-1
+  aws-token-file:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          web-identity-token-file: /tmp/token
+          aws-region: us-east-1
+  aws-mode-from-expression:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          role-chaining: ${{ inputs.chain }}
+          aws-region: us-east-1
+  aws-static-keys:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-east-1
+  google-without-grant:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/1/locations/global/workloadIdentityPools/p/providers/g
+          service_account: deploy@example.iam.gserviceaccount.com
+  google-key-file:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: google-github-actions/auth@v3
+        with:
+          credentials_json: ${{ secrets.GOOGLE_CREDENTIALS }}
+  azure-without-grant:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+  azure-creds:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: azure/login@v3
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+  pypi-without-grant:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: pypa/gh-action-pypi-publish@release/v1
+  pypi-with-password:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_API_TOKEN }}
+  vault-jwt:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: hashicorp/vault-action@v3
+        with:
+          method: jwt
+          url: https://vault.example.com:8200
+          role: deploy
+  vault-private-key:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: hashicorp/vault-action@v3
+        with:
+          method: jwt
+          role: deploy
+          jwtPrivateKey: ${{ secrets.JWT_PRIVATE_KEY }}
+  vault-approle:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: hashicorp/vault-action@v3
+        with:
+          method: approle
+          roleId: ${{ secrets.VAULT_ROLE_ID }}
+          secretId: ${{ secrets.VAULT_SECRET_ID }}
+  attest-without-attestations:
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+      contents: read
+      attestations: write
+    steps:
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dist/app
+  attest-without-grant:
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+      contents: read
+      attestations: write
+    steps:
+      - uses: actions/attest@v4
+        with:
+          subject-path: dist/app
+  attest-granted:
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+      contents: read
+      attestations: write
+    steps:
+      - uses: actions/attest@v4
+        with:
+          subject-path: dist/app
+  sbom-without-grant:
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+      attestations: write
+      contents: read
+    steps:
+      - uses: actions/attest-sbom@v4
+        with:
+          subject-path: dist/app
+          sbom-path: sbom.json
+  pages-without-grant:
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/deploy-pages@v4
+  pages-granted:
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/deploy-pages@v4
+  no-permissions-anywhere:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  reusable-call:
+    uses: ./.github/workflows/deploy.yml
+    permissions:
+      contents: read
+  aws-self-hosted-runner:
+    runs-on: self-hosted
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-custom-label:
+    runs-on: [self-hosted, linux]
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-runner-expression:
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-job-env-token-file:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      AWS_WEB_IDENTITY_TOKEN_FILE: /tmp/token
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-step-env-role-chaining:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        env:
+          ROLE_CHAINING: "true"
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-earlier-run-sets-key:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - run: echo "AWS_ACCESS_KEY_ID=${{ secrets.AWS_ACCESS_KEY_ID }}" >> "${GITHUB_ENV}"
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-second-step-of-job:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+```
+
+## `long-lived-cloud-keys`
+
+A cloud login should use OIDC instead of a long-lived key stored in `secrets`.
+
+**Non-compliant**
+
+`tests/fixtures/rules/long-lived-cloud-keys.before.yml`
+
+```yaml
+name: Long-lived cloud keys
+on: [push]
+jobs:
+  aws-keys:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }} # expect: long-lived-cloud-keys
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-east-1
+  aws-secret-only:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }} # expect: long-lived-cloud-keys
+          aws-region: us-east-1
+  google-key-file:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: google-github-actions/auth@v3
+        with:
+          credentials_json: ${{ secrets.GOOGLE_CREDENTIALS }} # expect: long-lived-cloud-keys
+  azure-creds:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: azure/login@v3
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }} # expect: long-lived-cloud-keys
+  aws-oidc:
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          aws-region: us-east-1
+  aws-keys-from-vars:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-access-key-id: ${{ vars.AWS_ACCESS_KEY_ID }}
+          aws-region: us-east-1
+  google-wif:
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+    steps:
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/1/locations/global/workloadIdentityPools/p/providers/g
+  aws-session-token:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-access-key-id: ${{ secrets.AWS_TEMP_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_TEMP_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_TEMP_SESSION_TOKEN }}
+          aws-region: us-east-1
+```
+
+**Compliant**
+
+`tests/fixtures/rules/long-lived-cloud-keys.clean.yml`
+
+```yaml
+name: Long-lived cloud keys
+on: [push]
+jobs:
+  aws-keys:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          aws-region: us-east-1
+  aws-secret-only:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          aws-region: us-east-1
+  google-key-file:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/1/locations/global/workloadIdentityPools/p/providers/g
+          service_account: deploy@example.iam.gserviceaccount.com
+  azure-creds:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+  aws-oidc:
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          aws-region: us-east-1
+  aws-keys-from-vars:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-access-key-id: ${{ vars.AWS_ACCESS_KEY_ID }}
+          aws-region: us-east-1
+  google-wif:
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+    steps:
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/1/locations/global/workloadIdentityPools/p/providers/g
+  aws-session-token:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-access-key-id: ${{ secrets.AWS_TEMP_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_TEMP_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_TEMP_SESSION_TOKEN }}
+          aws-region: us-east-1
+```
+
 ## `secrets-exposure`
 
-Secrets must not be exposed to every step or read in bulk.
+Secrets must not be exposed to every step, printed by a step, or read in bulk.
 
 **Non-compliant**
 
@@ -1329,6 +3441,7 @@ env:
   NOT_SECRET: ${{ 'secrets.NOPE' }}
   NOT_SECRET_2: ${{ env.my_secrets.value }}
   MODE: production
+  PARSED: ${{ fromJSON(secrets.CREDS).password }} # expect: secrets-exposure
 jobs:
   deploy:
     runs-on: ubuntu-24.04
@@ -1340,6 +3453,21 @@ jobs:
         run: ./deploy
       - env:
           TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+        run: ./deploy
+  parse:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - env:
+          PASSWORD: ${{ fromJSON(secrets.CREDS).password }} # expect: secrets-exposure
+          KEY: ${{ FROMJSON(secrets['CREDS_KEY']).key }} # expect: secrets-exposure
+          WHOLE: ${{ fromJSON(toJSON(secrets)).DEPLOY_TOKEN }} # expect: secrets-exposure
+        run: ./deploy
+      # A parsed input or literal, and a secret that is not parsed, are not this check.
+      - env:
+          INPUT: ${{ fromJSON(inputs.json).secrets }}
+          LITERAL: ${{ fromJSON('{"secrets.x":1}').x }}
+          PLAIN: ${{ secrets.CREDS }}
         run: ./deploy
 ```
 
@@ -1361,6 +3489,140 @@ jobs:
       - env:
           TOKEN: ${{ secrets.DEPLOY_TOKEN }}
         run: ./deploy
+```
+
+## `job-level-secrets`
+
+A secret in a job's `env` reaches every step; pass it to the step that reads it.
+
+**Non-compliant**
+
+`tests/fixtures/rules/job-level-secrets.before.yml`
+
+```yaml
+name: Job env
+on: [push]
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }} # expect: job-level-secrets
+      MODE: release
+    steps:
+      - run: make
+      - run: make publish
+  mixed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      REGISTRY: https://${{ secrets.REGISTRY_HOST }}/npm # expect: job-level-secrets
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }} # expect: job-level-secrets
+    steps:
+      - run: make
+      - run: make publish
+  one-step:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+    steps:
+      - run: make publish
+  not-secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      TOKEN: ${{ github.token }}
+      NOT_SECRET: ${{ 'secrets.NOPE' }}
+      TEXT: ${{ env.my_secrets.value }}
+      SELECTED: ${{ secrets[format('KEY_{0}', github.ref_name)] }}
+    steps:
+      - run: make
+      - run: make publish
+  step-env:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: make publish
+      - run: make
+  fallback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN || '' }} # expect: job-level-secrets
+      HAS_NPM: ${{ secrets.NPM_TOKEN != '' }}
+    steps:
+      - run: make
+      - run: make publish
+```
+
+**Compliant**
+
+`tests/fixtures/rules/job-level-secrets.clean.yml`
+
+```yaml
+name: Job env
+on: [push]
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      MODE: release
+    steps:
+      - run: make
+      - env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: make publish
+  mixed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: make
+      - env:
+          REGISTRY: https://${{ secrets.REGISTRY_HOST }}/npm
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: make publish
+  one-step:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+    steps:
+      - run: make publish
+  not-secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      TOKEN: ${{ github.token }}
+      NOT_SECRET: ${{ 'secrets.NOPE' }}
+      TEXT: ${{ env.my_secrets.value }}
+      SELECTED: ${{ secrets[format('KEY_{0}', github.ref_name)] }}
+    steps:
+      - run: make
+      - run: make publish
+  step-env:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: make publish
+      - run: make
+  fallback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      HAS_NPM: ${{ secrets.NPM_TOKEN != '' }}
+    steps:
+      - env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN || '' }}
+        run: make
+      - run: make publish
 ```
 
 ## `secrets-inherit`
@@ -1708,7 +3970,7 @@ jobs:
     steps:
       - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
         with:
-          egress-policy: audit
+          egress-policy: audit # expect: runtime-monitoring
       - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
         with: { persist-credentials: false }
   reuse:
@@ -1732,6 +3994,69 @@ jobs:
     timeout-minutes: 10
     steps:
       - run: npm test
+  # Audit on a Linux runner: reported at the input, in every job that names one.
+  audit-self-hosted:
+    runs-on: [self-hosted, linux]
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit # expect: runtime-monitoring
+  audit-self-hosted-container:
+    runs-on: [self-hosted, linux]
+    container: node:22@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit # expect: runtime-monitoring
+  # `core.getInput` trims the value, so surrounding spaces still select audit mode.
+  audit-spaces:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: " audit " # expect: runtime-monitoring
+  audit-late: # expect: runtime-monitoring
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with: { persist-credentials: false }
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit # expect: runtime-monitoring
+  # `use-policy-store: false` fetches no policy, so the audit stays.
+  audit-store-off:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit # expect: runtime-monitoring
+          use-policy-store: false
+  audit-matrix:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, ubuntu-22.04]
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit # expect: runtime-monitoring
+  audit-matrix-path:
+    runs-on: ${{ matrix.config.os }}
+    strategy:
+      matrix:
+        config:
+          - os: [self-hosted, linux]
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit # expect: runtime-monitoring
 ```
 
 **Compliant**
@@ -1749,10 +4074,133 @@ jobs:
     steps:
       - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
         with:
-          egress-policy: audit
+          egress-policy: block
+          allowed-endpoints: github.com:443
       - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   reuse:
     uses: ./.github/workflows/reusable.yml
+  # Audit is reported only on a Linux runner, so these jobs run it where it is the only mode.
+  audit-windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit
+  audit-macos:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit
+  audit-self-hosted-windows:
+    runs-on: [self-hosted, windows]
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit
+  # The labels show no system, so the runner is not known to be Linux.
+  audit-no-system-label:
+    runs-on: [self-hosted, x64]
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit
+  audit-custom-label:
+    runs-on: [self-hosted, linux, gpu]
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit
+  # harden-runner does not monitor ubuntu-slim, nor a container job on a hosted runner.
+  audit-slim:
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit
+  audit-hosted-container:
+    runs-on: ubuntu-24.04
+    container: node:22@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit
+  # Only the literal `audit` counts. `Audit` fails the job, so it is not a silent audit.
+  audit-capitalized:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: Audit
+  # An expression may be `block`, and a missing input is `block` by default.
+  expression-policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: ${{ inputs.egress }}
+  missing-policy-input:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          allowed-endpoints: github.com:443
+  # A named policy or the policy store may set the egress mode, so the input is not read here.
+  named-policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit
+          policy: team-policy
+  policy-store:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit
+          use-policy-store: true
+  policy-store-expression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit
+          use-policy-store: ${{ inputs.store }}
+  # A matrix counts only when every value it shows is a Linux label.
+  matrix-with-windows:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit
+  matrix-with-expression:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, "${{ inputs.os }}"]
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit
 ```
 
 ## `runner-versioning`
@@ -4524,3 +6972,158 @@ Repository Actions settings must not grant write tokens or pull request approval
 
 This rule reads the repository's Actions settings through the GitHub API, so no YAML shows it.
 Its test responses are in `tests/fixtures/online/api.json`.
+
+## `workflow-run-chain`
+
+Workflows chained by workflow_run should stay within three levels, or the deeper ones never run.
+
+**Non-compliant**
+
+`tests/fixtures/repos/workflow-run-chain/.github/workflows/01-build.yml`
+
+```yaml
+name: Build
+on: push
+permissions: {}
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: make
+```
+
+`tests/fixtures/repos/workflow-run-chain/.github/workflows/02-test.yml`
+
+```yaml
+name: Test
+on:
+  workflow_run:
+    workflows: [Build]
+    types: [completed]
+permissions: {}
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: make
+```
+
+`tests/fixtures/repos/workflow-run-chain/.github/workflows/03-package.yml`
+
+```yaml
+name: Package
+on:
+  workflow_run:
+    workflows: [Test]
+    types: [completed]
+permissions: {}
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: make
+```
+
+`tests/fixtures/repos/workflow-run-chain/.github/workflows/04-publish.yml`
+
+```yaml
+name: Publish
+on:
+  workflow_run:
+    workflows: [Package]
+    types: [completed]
+permissions: {}
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: make
+```
+
+`tests/fixtures/repos/workflow-run-chain/.github/workflows/05-notify.yml`
+
+```yaml
+name: Notify
+on:
+  workflow_run:
+    workflows: [Publish]
+    types: [completed]
+permissions: {}
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: make
+```
+
+**Compliant**
+
+`tests/fixtures/repos/workflow-run-chain/.github/workflows/07-lint.yml`
+
+```yaml
+name: Lint
+on: push
+permissions: {}
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: make
+```
+
+`tests/fixtures/repos/workflow-run-chain/.github/workflows/08-scan.yml`
+
+```yaml
+name: Scan
+on:
+  workflow_run:
+    workflows: [Lint]
+    types: [completed]
+permissions: {}
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: make
+```
+
+`tests/fixtures/repos/workflow-run-chain/.github/workflows/09-report.yml`
+
+```yaml
+name: Report
+on:
+  workflow_run:
+    workflows: [Scan]
+    types: [completed]
+permissions: {}
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: make
+```
+
+`tests/fixtures/repos/workflow-run-chain/.github/workflows/10-upload.yml`
+
+```yaml
+name: Upload
+on:
+  workflow_run:
+    workflows: [Report]
+    types: [completed]
+permissions: {}
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: make
+```

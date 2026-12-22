@@ -1,0 +1,9 @@
+name: dia-top
+on:
+  push:
+    branches: [main]
+jobs:
+  left:
+    uses: ./.github/workflows/dia-left.yml
+  right:
+    uses: ./.github/workflows/dia-right.yml

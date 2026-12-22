@@ -1,0 +1,17 @@
+name: CI
+# TODO: add github/codeql-action/analyze, actions/dependency-review-action, and ossf/scorecard-action.
+on:
+  push:
+    branches: [main]
+permissions: {}
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      security-events: write
+    steps:
+      - run: echo "see https://github.com/ossf/scorecard-action"
+      - uses: github/codeql-action/upload-sarif@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          sarif_file: results.sarif

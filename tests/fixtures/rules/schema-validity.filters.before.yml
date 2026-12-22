@@ -1,0 +1,31 @@
+name: Filters
+on:
+  push:
+    branches: [main]
+    branches-ignore: [dev] # expect: schema-validity
+    tags:
+      - 'v*'
+      - !v1 # expect: schema-validity
+    tags-ignore: # expect: schema-validity
+      - 'v0*'
+    paths:
+      - 'src/**'
+      - [0-9] # expect: schema-validity
+    paths-ignore: # expect: schema-validity
+      - 'docs/**'
+  pull_request:
+    branches: # expect: schema-validity
+      - '!main'
+  pull_request_target:
+    paths: '!docs/**' # expect: schema-validity
+  workflow_run:
+    workflows: [Build]
+    types: [completed]
+    branches: [release]
+    branches-ignore: [main] # expect: schema-validity
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo ok

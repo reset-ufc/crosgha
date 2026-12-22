@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Display;
 use std::fs;
 use std::io::Write;
@@ -11,9 +11,11 @@ use crate::config::Config;
 use crate::filesystem::Source;
 use crate::follow::{self, Followed};
 use crate::github::{ApiError, GitHub};
+use crate::policy::Calls;
 use crate::report::{self, FileReport, RunError, Unwritten};
 use crate::rules::{self, Located, Place};
 use crate::tree::{self, Entry, LocalTree, RemoteTree, Scanned, Tree};
+use crate::workflow::{Kind, Workflow};
 use crate::{config, engine, filesystem, hook, migrate, policy};
 
 #[derive(Debug, Parser)]
@@ -263,6 +265,15 @@ pub fn run() -> ExitCode {
     })();
     match result {
         Ok(mut scan) => {
+            // Checked before `--fix` writes anything, so a refused run leaves every file as it was.
+            if let Some(target) = &args.sarif_file
+                && sarif_replaces_input(target, &scan)
+            {
+                return fail(format_args!(
+                    "{}: refused: the SARIF report would replace an input of the scan or a file in `.github/workflows`",
+                    target.display()
+                ));
+            }
             if args.modes.fix {
                 write_fixes(&mut scan.files, &scan.errors);
             }
@@ -352,7 +363,7 @@ fn scan_remote(
         Config::discover_in(&tree)?.unwrap_or_default()
     };
     warn_unused(std::slice::from_ref(&config));
-    let settings = policy::Settings {
+    let mut settings = policy::Settings {
         persona: if args.pedantic {
             policy::Persona::Pedantic
         } else {
@@ -363,6 +374,7 @@ fn scan_remote(
         ignores: !args.no_ignores,
         min_severity: args.min_severity.as_deref().and_then(config::severity),
         hosted: hosted(&args.gh_hostname),
+        calls: calls_for(follower),
     };
     let mut files = Vec::new();
     let mut errors = Vec::new();
@@ -375,17 +387,38 @@ fn scan_remote(
         .iter()
         .filter_map(|path| tree.identity(path))
         .collect();
-    let called = inspect_remote(&tree, &workflows, &settings, &mut found).concat();
-    tree::actions(&tree, called, &mut seen, |paths| {
-        inspect_remote(&tree, paths, &settings, &mut found)
+    let mut runs = rules::RunNodes::new();
+    let called = inspect_remote(&tree, &workflows, &settings, &mut found, &mut runs).concat();
+    let called_actions = tree::actions(&tree, called, &mut seen, |paths| {
+        inspect_remote(&tree, paths, &settings, &mut found, &mut runs)
     })?;
+    for file in files
+        .iter_mut()
+        .filter(|file| called_actions.contains(&file.path))
+    {
+        let findings = called_findings(file, &settings)?;
+        rules::add_called(&mut file.inspection.findings, findings);
+    }
+    let owners = vec![0; files.len()];
+    let mut config = [std::mem::take(&mut settings.config)];
+    let checked = add_reusable(
+        &mut files,
+        &owners,
+        &mut config,
+        &mut settings,
+        |file| file.path.clone(),
+        |_, path| tree.identity(path),
+    );
+    let [config] = config;
+    settings.config = config;
+    checked?;
     let followed = follower.map_or_else(Followed::default, |github| {
         let roots: Vec<&FileReport> = files.iter().collect();
         follow::follow(github, &roots, &settings)
     });
     errors.extend(followed.errors);
     let mut repository = if tree.entry(".github")? == Some(Entry::Directory) {
-        rules::detect_repository(&tree, &settings)?
+        rules::detect_repository(&tree, &settings, &runs)?
     } else {
         Vec::new()
     };
@@ -415,6 +448,7 @@ fn inspect_remote(
     paths: &[String],
     settings: &policy::Settings,
     found: &mut Found,
+    runs: &mut rules::RunNodes,
 ) -> Vec<Vec<String>> {
     let inspections = engine::parallel_map(paths, |path| {
         let kind = tree::kind(path);
@@ -430,6 +464,11 @@ fn inspect_remote(
             .as_ref()
             .map(|inspection| inspection.local_actions.clone())
             .unwrap_or_default();
+        if let (Ok(inspection), Some(key)) = (&inspected, tree.identity(path))
+            && inspection.kind == Kind::Workflow
+        {
+            runs.insert(key, inspection.run_node.clone());
+        }
         called.push(calls);
         found.add(tree.path(path), None, 0, inspected);
     }
@@ -490,6 +529,15 @@ fn hosted(host: &str) -> bool {
         || (cfg!(debug_assertions) && std::env::var_os("CROSGHA_TEST_HOSTED").is_some())
 }
 
+/// The calls of each file are read only when they are followed (`--follow-actions`).
+fn calls_for(follower: Option<&GitHub>) -> Calls {
+    if follower.is_some() {
+        Calls::Collect
+    } else {
+        Calls::Skip
+    }
+}
+
 fn scan(args: &Args, paths: &[PathBuf], follower: Option<&GitHub>) -> Result<Scan, String> {
     // Each workflow, `.github`, and Dependabot file is paired with the index of its input path.
     let (dependabot, inputs): (Vec<_>, Vec<_>) = paths
@@ -525,6 +573,7 @@ fn scan(args: &Args, paths: &[PathBuf], follower: Option<&GitHub>) -> Result<Sca
         ignores: !args.no_ignores,
         min_severity: args.min_severity.as_deref().and_then(config::severity),
         hosted: hosted(&args.gh_hostname),
+        calls: calls_for(follower),
     };
     let inspections = per_config(
         &workflows,
@@ -543,7 +592,7 @@ fn scan(args: &Args, paths: &[PathBuf], follower: Option<&GitHub>) -> Result<Sca
         found.add(path, Some(&base), owner, inspected);
     }
     let roots = owned(repository_roots(paths));
-    repository_actions(
+    let called = repository_actions(
         &roots,
         &mut found,
         &mut configs,
@@ -551,6 +600,35 @@ fn scan(args: &Args, paths: &[PathBuf], follower: Option<&GitHub>) -> Result<Sca
         args.modes.fix,
     )?;
     let owners = std::mem::take(&mut found.owners);
+    add_reusable(
+        &mut files,
+        &owners,
+        &mut configs,
+        &mut settings,
+        |file| canonical(&file.path),
+        |file, path| workflow_root(&file.path).map(|root| canonical(&root.join(path))),
+    )?;
+    let positions: Vec<(usize, usize)> = files
+        .iter()
+        .zip(&owners)
+        .enumerate()
+        .filter(|(_, (file, _))| called.contains(&canonical(&file.path)))
+        .map(|(position, (_, owner))| (position, *owner))
+        .collect();
+    let added = per_config(
+        &positions,
+        &mut configs,
+        &mut settings,
+        |group, settings| {
+            group
+                .iter()
+                .map(|&position| called_findings(&files[position], settings))
+                .collect()
+        },
+    );
+    for ((position, _), findings) in positions.into_iter().zip(added) {
+        rules::add_called(&mut files[position].inspection.findings, findings?);
+    }
     let followed = follower.map_or_else(Followed::default, |github| {
         follow_calls(github, &files, &owners, &mut configs, &mut settings)
     });
@@ -567,6 +645,16 @@ fn scan(args: &Args, paths: &[PathBuf], follower: Option<&GitHub>) -> Result<Sca
             )
         })
         .collect();
+    let runs: rules::RunNodes = files
+        .iter()
+        .filter(|file| file.inspection.kind == Kind::Workflow)
+        .map(|file| {
+            (
+                filesystem::identity(&file.path),
+                file.inspection.run_node.clone(),
+            )
+        })
+        .collect();
     let mut repository = per_config(
         &github_dirs,
         &mut configs,
@@ -574,7 +662,7 @@ fn scan(args: &Args, paths: &[PathBuf], follower: Option<&GitHub>) -> Result<Sca
         |dirs, settings| {
             engine::parallel_map(dirs, |github| {
                 let root = github.parent().unwrap_or(Path::new("")).to_path_buf();
-                rules::detect_repository(&LocalTree::new(root, &parsed), settings)
+                rules::detect_repository(&LocalTree::new(root, &parsed), settings, &runs)
             })
         },
     );
@@ -726,7 +814,7 @@ fn repository_actions(
     configs: &mut [Config],
     settings: &mut policy::Settings,
     apply_fixes: bool,
-) -> Result<(), String> {
+) -> Result<HashSet<PathBuf>, String> {
     let scanned_paths =
         found
             .files
@@ -737,9 +825,8 @@ fn repository_actions(
                 _ => None,
             }));
     // `LocalTree::identity`: the file every link to it resolves to.
-    let mut seen: HashSet<PathBuf> = scanned_paths
-        .map(|path| fs::canonicalize(path).unwrap_or_else(|_| filesystem::identity(path)))
-        .collect();
+    let mut seen: HashSet<PathBuf> = scanned_paths.map(|path| canonical(path)).collect();
+    let mut called_actions = HashSet::new();
     let unread = Scanned::new();
     for (root, owner) in roots {
         let resolved = fs::canonicalize(root).unwrap_or_else(|_| root.clone());
@@ -750,7 +837,7 @@ fn repository_actions(
             .flat_map(|file| file.inspection.local_actions.iter().cloned())
             .collect();
         let tree = LocalTree::new(root.clone(), &unread);
-        tree::actions(&tree, called, &mut seen, |batch| {
+        called_actions.extend(tree::actions(&tree, called, &mut seen, |batch| {
             let paths: Vec<(PathBuf, usize)> =
                 batch.iter().map(|path| (tree.path(path), *owner)).collect();
             let inspections = per_config(&paths, configs, settings, |paths, settings| {
@@ -766,7 +853,155 @@ fn repository_actions(
                 found.add(path, Some(root), *owner, inspected);
             }
             called
-        })?;
+        })?);
+    }
+    Ok(called_actions)
+}
+
+/// The identity `repository_actions` compares a scanned file by: its canonical path, or the
+/// canonical parent joined with its name when the file itself cannot be resolved.
+fn canonical(path: &Path) -> PathBuf {
+    fs::canonicalize(path).unwrap_or_else(|_| filesystem::identity(path))
+}
+
+/// The findings that need the whole scan's call graph, for a file that a scanned file calls.
+fn called_findings(
+    file: &FileReport,
+    settings: &policy::Settings,
+) -> Result<Vec<rules::Finding>, String> {
+    let workflow = file
+        .inspection
+        .kind
+        .parse(file.inspection.source.text.clone())?;
+    rules::called_action(&workflow, settings, &file_name(&file.path))
+}
+
+/// The base name of `path`, as a report names it.
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// The directory above `.github/workflows` that holds a workflow file, where GitHub resolves its
+/// `./` paths. Another file has none known, so its calls are not checked.
+fn workflow_root(path: &Path) -> Option<PathBuf> {
+    let workflows = path.parent()?;
+    let github = workflows.parent()?;
+    if workflows.file_name()? != "workflows" || github.file_name()? != ".github" {
+        return None;
+    }
+    let root = github.parent()?;
+    Some(if root.as_os_str().is_empty() {
+        PathBuf::from(".")
+    } else {
+        root.to_path_buf()
+    })
+}
+
+/// Adds the findings of the job-level calls each workflow makes to a reusable workflow of its
+/// repository (`rules::reusable_calls`, `rules::reusable_chains`). `file_key` is the identity of a
+/// scanned file, and `call_key` the identity of a path of the caller's repository; a local call
+/// names the scanned file with the same identity. The graph is built from what each file recorded
+/// while it was parsed, so only the callers that make a local call or get a flag are parsed again,
+/// with the files they name, each once.
+fn add_reusable(
+    files: &mut [FileReport],
+    owners: &[usize],
+    configs: &mut [Config],
+    settings: &mut policy::Settings,
+    file_key: impl Fn(&FileReport) -> PathBuf,
+    call_key: impl Fn(&FileReport, &str) -> Option<PathBuf>,
+) -> Result<(), String> {
+    let keys: HashMap<PathBuf, usize> = files
+        .iter()
+        .enumerate()
+        .filter(|(_, file)| file.inspection.kind == Kind::Workflow)
+        .map(|(position, file)| (file_key(file), position))
+        .collect();
+    let edges: Vec<Vec<rules::Edge>> = files
+        .iter()
+        .map(|file| {
+            if file.inspection.kind != Kind::Workflow {
+                return Vec::new();
+            }
+            file.inspection
+                .reusable_uses
+                .iter()
+                .map(|uses| {
+                    let callee = uses
+                        .strip_prefix("./")
+                        .and_then(|path| call_key(file, path))
+                        .and_then(|key| keys.get(&key).copied());
+                    rules::Edge {
+                        uses: uses.clone(),
+                        callee,
+                    }
+                })
+                .collect()
+        })
+        .collect();
+    let chains = rules::reusable_chains(&edges);
+    let callers: Vec<usize> = (0..files.len())
+        .filter(|&position| {
+            !chains[position].is_empty()
+                || edges[position]
+                    .iter()
+                    .any(|edge| edge.uses.starts_with("./"))
+        })
+        .collect();
+    let mut needed: Vec<usize> = callers
+        .iter()
+        .flat_map(|&position| {
+            std::iter::once(position).chain(edges[position].iter().filter_map(|edge| edge.callee))
+        })
+        .collect();
+    needed.sort_unstable();
+    needed.dedup();
+    let parsed: HashMap<usize, Workflow> = {
+        let shared: &[FileReport] = files;
+        let parsed = engine::parallel_map(&needed, |&position| {
+            let file = &shared[position];
+            file.inspection
+                .kind
+                .parse(file.inspection.source.text.clone())
+                .ok()
+        });
+        needed
+            .iter()
+            .zip(parsed)
+            .filter_map(|(position, workflow)| Some((*position, workflow?)))
+            .collect()
+    };
+    let positions: Vec<(usize, usize)> = callers
+        .iter()
+        .map(|&position| (position, owners[position]))
+        .collect();
+    let found = per_config(&positions, configs, settings, |group, settings| {
+        group
+            .iter()
+            .map(|&position| {
+                let Some(caller) = parsed.get(&position) else {
+                    return Ok(Vec::new());
+                };
+                let callee = |path: &str| {
+                    let edge = edges[position]
+                        .iter()
+                        .find(|edge| edge.uses.strip_prefix("./") == Some(path))?;
+                    parsed.get(&edge.callee?)
+                };
+                rules::reusable_calls(
+                    caller,
+                    callee,
+                    settings,
+                    &file_name(&files[position].path),
+                    &chains[position],
+                )
+            })
+            .collect()
+    });
+    for ((position, _), findings) in positions.into_iter().zip(found) {
+        rules::add_called(&mut files[position].inspection.findings, findings?);
     }
     Ok(())
 }
@@ -826,6 +1061,26 @@ fn anchor(repository: &mut [Located], files: &[FileReport]) {
     }
 }
 
+/// Whether `--sarif-file` would replace an input of the scan, or any file in a `.github/workflows`
+/// directory. Both sides are resolved first, so a relative path, an absolute one, and a symbolic
+/// link to the same file match, and a target that does not exist yet is checked too.
+fn sarif_replaces_input(target: &Path, scan: &Scan) -> bool {
+    let target = filesystem::write_target(target);
+    let errored = scan.errors.iter().filter_map(|error| match error {
+        RunError::File { path, .. } => Some(path.as_path()),
+        RunError::Skipped(_) => None,
+    });
+    let mut inputs = scan
+        .files
+        .iter()
+        .map(|file| file.path.as_path())
+        .chain(errored);
+    target
+        .ancestors()
+        .any(|directory| directory.ends_with(".github/workflows"))
+        || inputs.any(|input| filesystem::write_target(input) == target)
+}
+
 /// A workflow that failed to parse or an incomplete scan blocks every write, so those runs leave
 /// every file as it was and report the original findings. A failed write still exits 2, after
 /// the other files were written.
@@ -876,12 +1131,9 @@ fn finish(args: &Args, scan: &Scan) -> ExitCode {
         errors,
         followed: _,
     } = scan;
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "writes the SARIF report, not a workflow"
-    )]
     if let Some(target) = &args.sarif_file
-        && let Err(error) = std::fs::write(target, report::sarif(files, repository, errors))
+        && let Err(error) = std::fs::File::create(target)
+            .and_then(|mut file| report::write_sarif(&mut file, files, repository, errors))
     {
         return fail(format_args!("{}: {error}", target.display()));
     }
@@ -906,18 +1158,24 @@ fn finish(args: &Args, scan: &Scan) -> ExitCode {
     } else {
         ExitCode::SUCCESS
     };
-    let report = report::render(format, files, repository, errors, args.modes.fix);
-    emit(&report, status)
+    emit_with(status, |out| {
+        report::write(format, files, repository, errors, args.modes.fix, out)
+    })
 }
 
-/// Prints `text` and returns `status`. A reader that closed the pipe (`| head`) wanted no more
-/// output, so that ends the run quietly; any other write failure exits 2.
+/// Prints `text` and returns `status`.
 fn emit(text: &str, status: ExitCode) -> ExitCode {
-    let mut stdout = anstream::stdout();
-    match stdout
-        .write_all(text.as_bytes())
-        .and_then(|()| stdout.flush())
-    {
+    emit_with(status, |out| out.write_all(text.as_bytes()))
+}
+
+/// Writes stdout through `write` and returns `status`. A reader that closed the pipe (`| head`)
+/// wanted no more output, so that ends the run quietly; any other write failure exits 2.
+fn emit_with(
+    status: ExitCode,
+    write: impl FnOnce(&mut dyn Write) -> std::io::Result<()>,
+) -> ExitCode {
+    let mut stdout = anstream::stdout().lock();
+    match write(&mut stdout).and_then(|()| stdout.flush()) {
         Ok(()) => status,
         Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => status,
         Err(error) => {

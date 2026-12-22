@@ -12,12 +12,17 @@ fixtures.
 | Rule | Taxonomy tag | Severity | Persona | Scope | Actions | Equivalent in | Config | Examples |
 |---|---|---|---|---|---|---|---|---|
 | `unpinned-package` | `unpinned-package` | warning | pedantic | workflow | steps | zizmor: `adhoc-packages`, `unpinned-tools` |  | [examples](rule-examples.md#unpinned-package) |
+| `unfrozen-install` | `unpinned-package` | warning | pedantic | workflow | steps |  |  | [examples](rule-examples.md#unfrozen-install) |
 | `unverified-remote-script` | `unverified-remote-script` | warning | regular | workflow | steps |  |  | [examples](rule-examples.md#unverified-remote-script) |
 | `typosquatted-action` | `typosquatting/impostor-commit` | error | regular | workflow | steps | zizmor: `typosquat-uses` |  | [examples](rule-examples.md#typosquatted-action) |
+| `unsigned-release` | `artifact-poisoning` | warning | auditor | workflow |  |  |  | [examples](rule-examples.md#unsigned-release) |
 | `script-injection` | `script-injection` | error | regular | workflow | steps | zizmor: `template-injection`; actionlint: `expression`; ghlint: `ShellScriptInjection`, `JSScriptInjection` |  | [examples](rule-examples.md#script-injection) |
+| `workflow-input-injection` | `script-injection` | warning | pedantic | workflow |  |  |  | [examples](rule-examples.md#workflow-input-injection) |
 | `github-env-injection` | `github-env-injection` | error | regular | workflow | steps | zizmor: `github-env` |  | [examples](rule-examples.md#github-env-injection) |
 | `llm-prompt-injection` | `llm-prompt-injection` | error | regular | workflow | steps |  |  | [examples](rule-examples.md#llm-prompt-injection) |
 | `pwn-request` | `pwn-request` | error | regular | workflow |  |  |  | [examples](rule-examples.md#pwn-request) |
+| `unchecked-comment-actor` | `pwn-request` | warning | regular | workflow |  |  |  | [examples](rule-examples.md#unchecked-comment-actor) |
+| `unchecked-label-actor` | `pwn-request` | note | pedantic | workflow |  |  |  | [examples](rule-examples.md#unchecked-label-actor) |
 | `dangerous-trigger` | `dangerous-trigger` | warning | pedantic | workflow |  | zizmor: `dangerous-triggers` |  | [examples](rule-examples.md#dangerous-trigger) |
 | `unsafe-if-condition` | `unsafe-if-condition` | warning | regular | workflow | steps | zizmor: `bot-conditions`, `unsound-condition`; actionlint: `if-cond`; ghlint: `DoubleCurlyIf` |  | [examples](rule-examples.md#unsafe-if-condition) |
 | `artifact-poisoning` | `artifact-poisoning` | warning | regular | workflow |  |  |  | [examples](rule-examples.md#artifact-poisoning) |
@@ -25,8 +30,12 @@ fixtures.
 | `obfuscation` | `obfuscation` | warning | pedantic | workflow | steps | zizmor: `obfuscation` |  | [examples](rule-examples.md#obfuscation) |
 | `excessive-permissions` | `excessive-permissions` | warning | regular | workflow |  | zizmor: `excessive-permissions` |  | [examples](rule-examples.md#excessive-permissions) |
 | `workflow-level-permissions` | `excessive-permissions` | note | auditor | workflow |  | ghlint: `ExplicitJobPermissions` |  | [examples](rule-examples.md#workflow-level-permissions) |
+| `privileged-container` | `excessive-permissions` | warning | auditor | workflow |  |  |  | [examples](rule-examples.md#privileged-container) |
 | `missing-permissions-block` | `missing-permissions-block` | warning | pedantic | workflow |  | ghlint: `MissingJobPermissions` |  | [examples](rule-examples.md#missing-permissions-block) |
+| `oidc-missing-permission` | `oidc-misconfig` | warning | regular | workflow |  |  |  | [examples](rule-examples.md#oidc-missing-permission) |
+| `long-lived-cloud-keys` | `oidc-misconfig` | note | pedantic | workflow |  |  |  | [examples](rule-examples.md#long-lived-cloud-keys) |
 | `secrets-exposure` | `secrets-exposure` | warning | regular | workflow |  | zizmor: `overprovisioned-secrets` |  | [examples](rule-examples.md#secrets-exposure) |
+| `job-level-secrets` | `secrets-exposure` | note | auditor | workflow |  |  |  | [examples](rule-examples.md#job-level-secrets) |
 | `secrets-inherit` | `secrets-inherit` | note | pedantic | workflow |  | zizmor: `secrets-inherit` |  | [examples](rule-examples.md#secrets-inherit) |
 | `hardcoded-credentials` | `hardcoded-credentials` | error | regular | workflow | steps | zizmor: `hardcoded-container-credentials`; actionlint: `credentials` |  | [examples](rule-examples.md#hardcoded-credentials) |
 | `persist-credentials` | `persist-credentials` | warning | regular | workflow | steps | zizmor: `artipacked` |  | [examples](rule-examples.md#persist-credentials) |
@@ -62,3 +71,4 @@ fixtures.
 | `missing-release-cooldown` | `missing-release-cooldown` | note | pedantic | repository |  | zizmor: `dependabot-cooldown` | yes | [examples](rule-examples.md#missing-release-cooldown) |
 | `missing-security-tooling` | `missing-security-tooling` | note | auditor | repository |  |  |  | [examples](rule-examples.md#missing-security-tooling) |
 | `repo-org-settings` | `repo-org-settings` | warning | pedantic | repository |  |  |  | [examples](rule-examples.md#repo-org-settings) |
+| `workflow-run-chain` | `syntax/schema-validity` | warning | regular | repository |  |  |  | [examples](rule-examples.md#workflow-run-chain) |

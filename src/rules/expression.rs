@@ -228,7 +228,7 @@ fn only_boolean(expression: &str) -> bool {
 }
 
 /// `text` split on `operator` where it stands outside string literals, parentheses, and indexes.
-fn split_outside_groups<'a>(text: &'a str, operator: &str) -> Vec<&'a str> {
+pub fn split_outside_groups<'a>(text: &'a str, operator: &str) -> Vec<&'a str> {
     let bytes = text.as_bytes();
     let mut parts = Vec::new();
     let (mut start, mut depth, mut quoted) = (0, 0, false);
@@ -274,6 +274,24 @@ pub fn input_reads(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// The `||` operands of `expression`, trimmed. An operand keeps any `&&`, comparison, `!`, or call
+/// inside it, so an operand that is only a context read is the value the expression yields.
+pub fn fallbacks(expression: &str) -> Vec<&str> {
+    split_outside_groups(expression, "||")
+        .into_iter()
+        .map(str::trim)
+        .collect()
+}
+
+/// The name in `operand` when it is exactly one `context.NAME` or `context['NAME']` read, in any
+/// casing. `context` is lowercase and may be dotted, as in `github.event.inputs`. The lowercase name
+/// is returned, since the runner looks keys up case-insensitively.
+pub fn bare_read(operand: &str, context: &str) -> Option<String> {
+    let text = dotted(&operand.trim().to_ascii_lowercase());
+    let name = text.strip_prefix(context)?.trim_start().strip_prefix('.')?;
+    (!name.is_empty() && name.bytes().all(is_context_char)).then(|| name.to_owned())
+}
+
 /// Whether `expression` reads one named secret, in any casing and in property or index syntax. The
 /// text between single quotes is a literal (`''` reads as closing and reopening one), so it is skipped.
 pub fn reads_named_secret(expression: &str) -> bool {
@@ -286,6 +304,31 @@ pub fn reads_named_secret(expression: &str) -> bool {
                 .is_some_and(|byte| is_context_char(byte) || byte == b'.');
             !preceded && outside[start + name.len()..].trim_start().starts_with('.')
         })
+    })
+}
+
+/// Whether `expression` parses one named secret with `fromJSON`, in any casing and in property or
+/// index syntax (`fromJSON(secrets.NAME).key`, `fromJSON(secrets['NAME'])`). Only the call's
+/// argument is read, so `toJSON(secrets)` and dynamic `secrets[...]` are left to their own checks.
+pub fn parses_named_secret(expression: &str) -> bool {
+    let lowered = expression.to_ascii_lowercase();
+    lowered.match_indices("fromjson").any(|(start, name)| {
+        let Some(argument) = lowered[start + name.len()..].trim_start().strip_prefix('(') else {
+            return false;
+        };
+        let mut depth = 1;
+        let end = argument
+            .bytes()
+            .position(|byte| {
+                match byte {
+                    b'(' => depth += 1,
+                    b')' => depth -= 1,
+                    _ => {}
+                }
+                depth == 0
+            })
+            .unwrap_or(argument.len());
+        reads_named_secret(&argument[..end])
     })
 }
 

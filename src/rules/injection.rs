@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use yaml_serde::Value;
 use yamlpath::Route;
@@ -121,24 +121,31 @@ pub const OBFUSCATION: Rule = Rule {
     relational: false,
 };
 
+/// The scripts of `step` that GitHub runs as code: its `run`, and the `script` of github-script.
+fn script_sinks<'a>(
+    step: &common::Step<'a>,
+) -> Vec<(Route<'static>, &'a str, &'static [&'static str])> {
+    let mut sinks: Vec<(Route<'static>, &'a str, &'static [&'static str])> = Vec::new();
+    if let Some(script) = step.run() {
+        sinks.push((step.key("run"), script, &["ShellScriptInjection"]));
+    }
+    if step.uses_action("actions/github-script")
+        && let Some(script) = step.input_str("script")
+    {
+        sinks.push((
+            step.key("with").with_key("script"),
+            script,
+            &["JSScriptInjection"],
+        ));
+    }
+    sinks
+}
+
 pub fn script_injection(workflow: &Workflow) -> Result<Vec<Finding>, String> {
     let mut findings = Vec::new();
     for job in common::jobs(workflow) {
         for step in common::steps(&job) {
-            let mut sinks: Vec<(Route<'static>, &str, &[&str])> = Vec::new();
-            if let Some(script) = step.run() {
-                sinks.push((step.key("run"), script, &["ShellScriptInjection"]));
-            }
-            if step.uses_action("actions/github-script")
-                && let Some(script) = step.input_str("script")
-            {
-                sinks.push((
-                    step.key("with").with_key("script"),
-                    script,
-                    &["JSScriptInjection"],
-                ));
-            }
-            for (route, script, concepts) in sinks {
+            for (route, script, concepts) in script_sinks(&step) {
                 let mut untrusted = expression::untrusted_in_text(script);
                 if workflow.kind == Kind::Action {
                     untrusted.extend(expression::input_reads(script));
@@ -150,6 +157,103 @@ pub fn script_injection(workflow: &Workflow) -> Result<Vec<Finding>, String> {
                         route,
                         step.location.clone(),
                         format!("untrusted `{context}` expands into a script"),
+                    )?;
+                    finding.concepts = concepts;
+                    findings.push(finding);
+                }
+            }
+        }
+    }
+    Ok(findings)
+}
+
+// OWASP asks to sanitize contexts in `run` even when they look safe, and OpenSSF asks to sanitize
+// the manual inputs of trusted collaborators. zizmor's pedantic and auditor personas flag all
+// expansions in code contexts: https://github.com/zizmorcore/zizmor/blob/cb7d0e4035c43ead75fef24cd84e40cf7c92422f/docs/audits.md#template-injection
+// https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L187
+// https://github.com/ossf/security-baseline/blob/67734b36f91086e3ef187e4e08ee926b5d1c3ac8/baseline/OSPS-BR.yaml#L59
+pub const WORKFLOW_INPUT_INJECTION: Rule = Rule {
+    id: "workflow-input-injection",
+    summary: "String inputs of workflow_dispatch and workflow_call must not be expanded into scripts with `${{ }}`.",
+    tag: "script-injection",
+    severity: Severity::Warning,
+    persona: Persona::Pedantic,
+    equivalents: &[],
+    configurable: false,
+    relational: false,
+};
+
+/// Input names of `on.workflow_dispatch.inputs` and `on.workflow_call.inputs`, lowercased, each with
+/// whether every declaration of it is `type: string`. A `workflow_dispatch` input with no `type` is a
+/// string, as GitHub's parser defaults it
+/// (https://github.com/actions/languageservices/blob/4043eda158e16579cc5fb1b0b07a4bce2a76f0b5/workflow-parser/src/model/converter/workflow-dispatch.ts#L46).
+/// A `workflow_call` input needs a `type`, and GitHub refuses the workflow without it.
+fn string_inputs(workflow: &Workflow) -> BTreeMap<String, bool> {
+    let mut inputs: BTreeMap<String, bool> = BTreeMap::new();
+    for trigger in common::triggers(workflow) {
+        if !matches!(trigger.name, "workflow_dispatch" | "workflow_call") {
+            continue;
+        }
+        let declared = trigger
+            .config
+            .and_then(|config| config.get("inputs"))
+            .and_then(Value::as_mapping);
+        for (name, declaration) in declared.into_iter().flatten() {
+            let Some(name) = name.as_str() else {
+                continue;
+            };
+            let string = match declaration.get("type").and_then(Value::as_str) {
+                Some(kind) => kind == "string",
+                None => trigger.name == "workflow_dispatch",
+            };
+            inputs
+                .entry(name.to_ascii_lowercase())
+                .and_modify(|all| *all &= string)
+                .or_insert(string);
+        }
+    }
+    inputs
+}
+
+/// The string input that `expression` yields, if any. Only an `||` operand that is exactly one read
+/// counts: a comparison, `!`, or `&&` returns a boolean or another value. The read may also name the
+/// input through `github.event.inputs`.
+// ponytail: `format('{0}', inputs.v)` passes the text through too and is missed; follow the
+// functions that return their argument once a real workflow shows one.
+fn string_input(expression: &str, inputs: &BTreeMap<String, bool>) -> Option<String> {
+    if !expression::untrusted_contexts(expression).is_empty() {
+        return None;
+    }
+    expression::fallbacks(expression)
+        .into_iter()
+        .find_map(|operand| {
+            let name = expression::bare_read(operand, "inputs")
+                .or_else(|| expression::bare_read(operand, "github.event.inputs"))?;
+            (inputs.get(&name) == Some(&true)).then_some(name)
+        })
+}
+
+/// Reports a `${{ }}` that expands a string input into a `run` or github-script step. Untrusted
+/// contexts are left to `script-injection`, so one expression is never reported twice.
+pub fn workflow_input_injection(workflow: &Workflow) -> Result<Vec<Finding>, String> {
+    let inputs = string_inputs(workflow);
+    let mut findings = Vec::new();
+    if !inputs.values().any(|string| *string) {
+        return Ok(findings);
+    }
+    for job in common::jobs(workflow) {
+        for step in common::steps(&job) {
+            for (route, script, concepts) in script_sinks(&step) {
+                let found = expression::expressions(script)
+                    .into_iter()
+                    .find_map(|expression| string_input(expression, &inputs));
+                if let Some(name) = found {
+                    let mut finding = common::finding(
+                        workflow,
+                        &WORKFLOW_INPUT_INJECTION,
+                        route,
+                        step.location.clone(),
+                        format!("workflow input `{name}` expands into a script"),
                     )?;
                     finding.concepts = concepts;
                     findings.push(finding);
@@ -212,13 +316,19 @@ const HEAD_REFS: &[&str] = &[
     "github.event.workflow_run.head_",
 ];
 
+/// The same for `issue_comment`. The other `HEAD_REFS` are empty there, so a checkout of them takes
+/// the default branch: `head_ref` "is only available when the event that triggers a workflow run is
+/// either `pull_request` or `pull_request_target`", and the payload has no pull request object.
+/// https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#github-context
+const COMMENT_HEAD_REFS: &[&str] = &["refs/pull/"];
+
 /// Whether a step checks out or fetches the pull request's code, which the author controls.
-/// Any ref of the fork repository counts, so `repository` alone is enough. Context paths are
-/// compared as `untrusted_contexts` reads them: lowercased, with index syntax made dotted.
-fn checks_out_head(step: &common::Step) -> bool {
+/// Any ref of the fork repository counts, so `repository` alone is enough. `heads` are compared as
+/// `untrusted_contexts` reads context paths: lowercased, with index syntax made dotted.
+fn checks_out_head(step: &common::Step, heads: &[&str]) -> bool {
     let mentions_head = |text: &str| {
         let text = expression::dotted(&text.to_ascii_lowercase());
-        HEAD_REFS.iter().any(|head| text.contains(head))
+        heads.iter().any(|head| text.contains(head))
     };
     let checkout = step
         .uses()
@@ -245,14 +355,21 @@ fn checks_out_head(step: &common::Step) -> bool {
     checkout || fetch
 }
 
+// `issue_comment` is as exposed when it runs pull request code, whoever commented: "vulnerable in
+// the same way", and the pull request can change after the comment.
+// https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target
 pub fn pwn_request(workflow: &Workflow) -> Result<Vec<Finding>, String> {
-    if !common::has_trigger(workflow, PRIVILEGED_TRIGGERS) {
+    let heads = if common::has_trigger(workflow, PRIVILEGED_TRIGGERS) {
+        HEAD_REFS
+    } else if common::has_trigger(workflow, &["issue_comment"]) {
+        COMMENT_HEAD_REFS
+    } else {
         return Ok(Vec::new());
-    }
+    };
     let mut findings = Vec::new();
     for job in common::jobs(workflow) {
         for step in common::steps(&job) {
-            if checks_out_head(&step) {
+            if checks_out_head(&step, heads) {
                 findings.push(common::finding(
                     workflow,
                     &PWN_REQUEST,
@@ -487,7 +604,10 @@ pub fn cache_poisoning(workflow: &Workflow) -> Result<Vec<Finding>, String> {
     if common::has_trigger(workflow, PRIVILEGED_TRIGGERS) {
         for job in common::jobs(workflow) {
             let steps = common::steps(&job);
-            let Some(checkout) = steps.iter().position(checks_out_head) else {
+            let Some(checkout) = steps
+                .iter()
+                .position(|step| checks_out_head(step, HEAD_REFS))
+            else {
                 continue;
             };
             let saves = steps
@@ -501,6 +621,22 @@ pub fn cache_poisoning(workflow: &Workflow) -> Result<Vec<Finding>, String> {
                     step.key("uses"),
                     step.location.clone(),
                     "cache saved after pull request code ran on a privileged trigger reaches the base branch",
+                )?);
+            }
+        }
+    }
+
+    // Caches hold what the job saved, and anyone with read access to the cache can read it, so
+    // a tool's login file must stay out of the cache path (GitHub's dependency caching note).
+    for job in common::jobs(workflow) {
+        for step in common::steps(&job) {
+            if let Some(file) = credential_cached(&step) {
+                findings.push(common::finding(
+                    workflow,
+                    &CACHE_POISONING,
+                    step.key("uses"),
+                    step.location.clone(),
+                    format!("cache path covers the login file `{file}`, and anyone with read access can read the cache"),
                 )?);
             }
         }
@@ -594,6 +730,72 @@ fn uses_cache(workflow: &Workflow, step: &common::Step) -> bool {
         | "actions/setup-dotnet" => cache_input.is_some() && !disabled(cache_input),
         _ => false,
     }
+}
+
+/// Login files that tools write under the home directory, each from the page that documents it:
+/// Docker `~/.docker/config.json`, where `docker login` stores credentials unless a credential
+/// store is set (https://github.com/docker/cli/blob/f48774a628a65f8694836d17831a51b97b740f74/docs/reference/commandline/docker.md);
+/// npm `~/.npmrc`, with `_authToken` (https://github.com/npm/cli/blob/7acc37758c66bd6c7fb04d80e21b61c2e886a71a/docs/lib/content/configuring-npm/npmrc.md);
+/// PyPI `~/.pypirc` (https://github.com/pypa/packaging.python.org/blob/f4cfd2a4dabecadc445504a37c2a9c40b619be7a/source/specifications/pypirc.rst);
+/// Cargo `~/.cargo/credentials.toml`, and the `credentials` file cargo still reads; `~/.cargo` is
+/// `$CARGO_HOME` by default (https://github.com/rust-lang/cargo/blob/05ed604f24df8f0c1965e94fb53dc3522869612b/doc/book/src/reference/config.md#credentials
+/// and https://github.com/rust-lang/cargo/blob/05ed604f24df8f0c1965e94fb53dc3522869612b/doc/book/src/guide/cargo-home.md);
+/// git `~/.git-credentials`, and `~/.config/git/credentials` when `XDG_CONFIG_HOME` is unset
+/// (https://github.com/git/git/blob/dec13ab65fd1479d0d70a320aeac692fd289dcf2/Documentation/git-credential-store.adoc).
+const CREDENTIAL_FILES: &[&str] = &[
+    "~/.docker/config.json",
+    "~/.npmrc",
+    "~/.pypirc",
+    "~/.cargo/credentials.toml",
+    "~/.cargo/credentials",
+    "~/.git-credentials",
+    "~/.config/git/credentials",
+];
+
+/// The first credential file that `step` saves to a cache. `actions/cache` and `actions/cache/save`
+/// save their `path` input (https://github.com/actions/cache/blob/3edfce9056124e459a23f683a21433670d47daca/README.md).
+fn credential_cached(step: &common::Step) -> Option<&'static str> {
+    let uses = step.uses()?;
+    let name = uses.split('@').next().unwrap_or("").to_ascii_lowercase();
+    if !matches!(name.as_str(), "actions/cache" | "actions/cache/save") {
+        return None;
+    }
+    cached_credential(step.input_str("path")?)
+}
+
+/// The credential file that the `path` input caches, if any. Only `~/` paths are checked. Glob
+/// patterns are not expanded, and a `!` glob cannot be evaluated, so it suppresses the report. As in
+/// `@actions/glob` (`match` in `internal-pattern-helper.ts`, at
+/// https://github.com/actions/toolkit/blob/01538f29fbbf970ef8b044790b8c4f5139406db2/packages/glob/src/internal-pattern-helper.ts),
+/// a `!` line clears what the lines above it matched, and a later line can match again.
+fn cached_credential(path: &str) -> Option<&'static str> {
+    CREDENTIAL_FILES.iter().copied().find(|&file| {
+        let mut cached = false;
+        for line in path.lines().map(str::trim).filter(|line| !line.is_empty()) {
+            let (negate, pattern) = match line.strip_prefix('!') {
+                Some(rest) => (true, rest),
+                None => (false, line),
+            };
+            let pattern = pattern.trim_end_matches('/');
+            if pattern != "~" && !pattern.starts_with("~/") {
+                continue;
+            }
+            if pattern.contains(['*', '?', '[']) {
+                if negate {
+                    return false;
+                }
+                continue;
+            }
+            let covers = file == pattern
+                || file
+                    .strip_prefix(pattern)
+                    .is_some_and(|rest| rest.starts_with('/'));
+            if covers {
+                cached = !negate;
+            }
+        }
+        cached
+    })
 }
 
 pub fn obfuscation(workflow: &Workflow) -> Result<Vec<Finding>, String> {

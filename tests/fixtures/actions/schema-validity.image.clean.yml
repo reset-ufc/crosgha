@@ -1,0 +1,5 @@
+name: Build
+description: Builds the project in a container.
+runs:
+  using: docker
+  image: docker/Dockerfile.ci

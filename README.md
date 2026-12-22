@@ -3,7 +3,7 @@
 aCtions Repair Of miSconfigured GitHub Actions: a Rust CLI and GitHub Action that detects smells in GitHub Actions
 workflows and fixes them deterministically without changing comments or formatting.
 
-- 51 rules cover the smell taxonomy: 43 check workflow or action files, 3 check the repository, and 5 query the GitHub
+- 61 rules cover the smell taxonomy: 52 check workflow or action files, 4 check the repository, and 5 query the GitHub
   API.
 - Composite actions (`action.yml`) get the step rules, and JavaScript and Docker actions their metadata checks: the
   repository's root action and the local actions its workflows call are found with the workflows. With
@@ -76,6 +76,7 @@ The documentation is published at https://reset-ufc.github.io/crosgha/.
 | [docs/rules.md](docs/rules.md) | The rule catalog: tag, severity, persona, scope, equivalents, examples |
 | [docs/rules/](docs/rules/supply-chain.md) | Each rule explained by dimension, with an example, its output, and how to fix it |
 | [docs/github-guidance.md](docs/github-guidance.md) | GitHub's own Actions guidance mapped to the rule that checks each statement |
+| [docs/standards.md](docs/standards.md) | OWASP, SLSA, OpenSSF, and CIS recommendations mapped to the rule that checks each |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Module interfaces, the rule contract, and fix safety |
 | [docs/rust-style.md](docs/rust-style.md) | The Rust style guide for contributors |
 
@@ -85,7 +86,7 @@ The documentation is published at https://reset-ufc.github.io/crosgha/.
 make setup   # enables the versioned git hooks in .githooks/; trusts mise.toml only if mise is installed
 cargo test   # end-to-end and fixture-driven rule tests
 cargo fmt-style   # format Rust per docs/rust-style.md; plain cargo fmt skips its import rules
-make check   # the pre-push checks: fmt, clippy -D warnings, tests, dogfood scan
+make check   # the pre-push checks: whitespace, fmt, clippy -D warnings; CI runs the tests and the rest
 ```
 
 - The pre-push hook runs under `mise exec` when mise is not active in the calling shell, so pushes from `gh` or an IDE

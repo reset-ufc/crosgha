@@ -4,8 +4,8 @@ These rules check that a file is what GitHub will accept and run: valid keys and
 write to the environment files as the runner expects, URLs with an encrypted scheme, and `gh` commands with the
 environment they need. None of them looks for an attacker; they catch files that fail or misbehave on their own.
 
-The output below shows only the findings of the rule being explained. The command ran with `--persona auditor`, so
-the same run also reports naming, runtime-monitoring, trigger, and permission findings, which the summary line counts.
+The output below shows only the findings of the rule being explained. The command ran with `--persona auditor`, so the
+same run also reports naming, runtime-monitoring, trigger, and permission findings, which the summary line counts.
 
 ## `schema-validity`
 
@@ -16,20 +16,53 @@ Workflows and actions must use only the keys GitHub's syntax defines.
 | error | regular | workflow | none | actionlint: `syntax-check`, `expression`; ghlint: `JsonSchemaValidation` |
 
 **What it reports.** In a workflow: an unknown key on the workflow, a job, or a step; a job that calls a reusable
-workflow and sets a key only a job with steps may set; an `if` on a job or a step that reads `secrets`; a `matrix.`
-or `steps.` reference that names no key of the job's matrix and no step `id` in the job, skipping a matrix built from
-an expression; a job with neither `runs-on` nor `uses`; a `uses` value, for a job or a step, that holds `${{ }}`; a
-step `id` used twice in the same list of steps, where a `parallel` block is its own list and ids compare exactly; a
-step that does not have exactly one of `uses`, `run`, `parallel`, `wait`, `wait-all`, or `cancel`; a `needs` entry
-naming a job that does not exist, or one that never starts because of a dependency cycle; more than 25
-`workflow_dispatch` inputs; `queue: max` combined with `cancel-in-progress: true`; and a `permissions` block with a
-shorthand other than `read-all` or `write-all`, an unknown scope, or a level the scope does not accept (`id-token`
-and `copilot-requests` take `write` or `none`; `models` and `vulnerability-alerts` take `read` or `none`; the others
-take `read`, `write`, or `none`). In an `action.yml`: a missing `name` or `description`; a `runs.using` that is
-missing or outside composite, docker, node12, node16, node20, and node24, or the key that runtime requires
-(`runs.steps` as a list for composite, `runs.image` for docker, `runs.main` for the node runtimes); a composite step
-with neither or both of `uses` and `run`; a key that a composite `run` or `uses` step cannot set; and a composite
-`run` step without `shell`.
+workflow and sets a key only a job with steps may set; an `if` on a job or a step that reads `secrets`; a `matrix.` or
+`steps.` reference that names no key of the job's matrix and no step `id` in the job, skipping a matrix built from an
+expression; a job with neither `runs-on` nor `uses`; a `uses` value, for a job or a step, that holds `${{ }}`; a step
+`id` used twice in the same list of steps, where a `parallel` block is its own list and ids compare exactly; a step that
+does not have exactly one of `uses`, `run`, `parallel`, `wait`, `wait-all`, or `cancel`; a `needs` entry naming a job
+that does not exist, or one that never starts because of a dependency cycle; more than 25 `workflow_dispatch` inputs; a
+`workflow_call` input without `type`;
+`queue: max` combined with `cancel-in-progress: true`; and a `permissions` block with a shorthand other than `read-all`
+or `write-all`, an unknown scope, or a level the scope does not accept (`id-token` and `copilot-requests` take `write`
+or `none`; `models` and `vulnerability-alerts` take `read` or `none`; the others take `read`, `write`, or `none`). Also
+in a workflow: a file over 500 KB (512000 bytes, since the limits page does not say whether KB is 1000 or 1024 bytes); a
+step `timeout-minutes` that is not a positive integer or exceeds 360; a `$/` reference in `uses` with an `@ref` suffix;
+a matrix that generates more than 256 jobs, counted from its literal axes, `exclude`, and `include` (skipped when any of
+them holds `${{`); `--network` in the `options` of a service, and `--network` or `--entrypoint` in the `options` of the
+container; a cache action `key` longer than 512 characters; a branch, tag, or path filter next to its `-ignore` form on
+the same event; a filter list made only of `!` patterns; an unquoted filter pattern that YAML reads as a sequence or a
+tag; and an `env` value that reads another variable of its own map, such as `${{ env.A }}` in `B` next to `A`, unless an
+outer map also defines `A` or a script of the job writes to `GITHUB_ENV`. In an `action.yml`: an input ID that does not
+start with a letter or `_`, or holds anything but letters, digits, `-`, and `_`; a `$/` reference with an `@ref`; a
+`runs.image` that is neither a Dockerfile nor `docker://image`; a `runs.pre` in an action that a scanned workflow or
+composite action calls with `uses: ./path` (the syntax page says `runs.pre` is not supported for local actions; an
+action that no scanned file calls is not reported); a missing `name` or `description`; a `runs.using` that is missing or
+outside composite, docker, node12, node16, node20, and node24, or the key that runtime requires (`runs.steps` as a list
+for composite, `runs.image` for docker, `runs.main` for the node runtimes); a composite step with neither or both of
+`uses` and `run`; a key that a composite `run` or `uses` step cannot set; and a composite `run` step without `shell`.
+
+In a job, a `uses: ./path` step that runs before any step that may put the repository on disk, since GitHub says "You
+must check out your repository before using the action" ([workflow
+syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax)). Any earlier `uses` step
+counts, since a checkout, a download, or a composite action may fetch it. So do `run` steps that run `git clone`, `git
+init`, `git fetch`, `gh repo clone`, `curl`, `wget`, `Invoke-WebRequest`, or `Invoke-RestMethod`. A job with a
+`container` is not checked, and neither is a path with `${{ }}`.
+
+**Reusable workflow calls.** A job whose `uses` is `./path` in the same repository is checked against the called file
+when the scan has it and it parses. A path below `.github/workflows` is reported as a subdirectory. A called file whose
+`on` lacks `workflow_call` is reported. A key of `with` that the called file does not declare as an input is reported,
+and so is a required input with no `default` that `with` does not pass, even when the job has no `with`. The same holds
+for `secrets`, with `secrets: inherit` not checked. Names compare ignoring case. A `with` or `secrets` that is an
+expression is not checked. Permissions are compared per scope when both sides write them: the calling job's
+`permissions`, or the workflow's when the job has none, against each job of the called file; `read-all` and `write-all`
+cover the common scopes, and a scope a map leaves out is `none`. `cache-mode` is compared when the caller sets one, on
+the job or inherited from the workflow: a called file's top-level `cache-mode` may not restore beyond a `read` limit or
+save beyond a `write-only` one. The graph of the scan adds three findings: a call that closes a loop; a call that starts
+level eleven, where a chain allows ten levels; and a call that takes a top-level caller past 50 unique reusable
+workflows, nested calls included (a remote call counts by its `uses` text and is not read). Each finding sits on the
+caller's `uses`, `with.<key>`, or `secrets.<key>` line. Not checked: a permission that a nested chain grants above an
+outer job, when the middle file writes none; and a `cache-mode` set only on a job of the called file.
 
 **Why it matters.** GitHub rejects a workflow or action file that the syntax does not define, so the run never starts.
 The key sets come from the
@@ -366,19 +399,19 @@ Steps that run `gh` must set its token, and a repository for commands that read 
 part of its environment, one finding per missing part at the first command that lacks it. The token check covers the
 commands that run only with one (`api`, `issue`, `pr`, `release`, `repo`, `run`, `search`, `workflow`, and the other
 authenticated groups) and skips `auth`, `config`, `version`, `alias`, the extension commands, `release download`,
-`attestation trusted-root`, and `attestation verify` with `--bundle`; a `gh auth login` earlier in the job satisfies
-it. A step that sets `GH_ENTERPRISE_TOKEN` without `GH_HOST` is reported instead as missing the host. The repository
-check covers the commands that read one and is satisfied by an earlier checkout, `git clone`, `gh repo clone`,
-`GH_REPO`, or `--repo`; it is skipped for `gh api` without a `{owner}`, `{repo}`, or `{branch}` placeholder, for
-`gh repo` subcommands that act on the current repository, for organization or user secrets, variables, and rulesets,
-and for an operand that may be a URL or an expression. The environment it reads is the workflow's, the job's, the
-container's, and the step's `env`, plus variables the script exports and `GITHUB_ENV` writes of earlier steps; a step
-`env` given an expression sets an unknown set of variables, which satisfies both checks.
+`attestation trusted-root`, and `attestation verify` with `--bundle`; a `gh auth login` earlier in the job satisfies it.
+A step that sets `GH_ENTERPRISE_TOKEN` without `GH_HOST` is reported instead as missing the host. The repository check
+covers the commands that read one. An earlier checkout, `git clone`, `gh repo clone`, `GH_REPO`, or `--repo` satisfies
+it. It is skipped for `gh api` without a `{owner}`, `{repo}`, or `{branch}` placeholder, for `gh repo` subcommands that
+act on the current repository, for organization or user secrets, variables, and rulesets, and for an operand that may be
+a URL or an expression. The environment it reads is the workflow's, the job's, the container's, and the step's `env`,
+plus variables the script exports and `GITHUB_ENV` writes of earlier steps; a step `env` given an expression sets an
+unknown set of variables, which satisfies both checks.
 
-**Why it matters.** `gh` exits with an authentication error or falls back to a repository it infers from the git
-remote, so a step that looks correct fails at run time or acts on the wrong repository. ghlint splits the same
-checks into `MissingGhToken`, `MissingGhHost`, and `MissingGhRepo`; the variables and their precedence are in
-`gh help environment`.
+**Why it matters.** Without those variables, `gh` exits with an authentication error or falls back to the repository it
+infers from the git remote, so a step that looks correct fails at run time or acts on the wrong repository. ghlint
+splits the same checks into `MissingGhToken`, `MissingGhHost`, and `MissingGhRepo`; `gh help environment` documents the
+variables and their precedence.
 
 **Example.**
 

@@ -1,0 +1,44 @@
+name: Comment commands
+on:
+  issue_comment:
+    types: [created]
+permissions: {}
+jobs:
+  test:
+    if: github.event.issue.pull_request && github.event.comment.body == '/test'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # expect: pwn-request
+        with:
+          ref: refs/pull/${{ github.event.issue.number }}/merge
+          persist-credentials: false
+      - run: make test
+  # The author check does not help: the pull request can change between the comment and the run.
+  lint:
+    if: github.event.issue.pull_request && github.event.comment.author_association == 'MEMBER'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          persist-credentials: false
+      - name: Switch to the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.issue.number }}
+        run: gh pr checkout "${NUMBER}" # expect: pwn-request
+      - run: make lint
+  bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - env:
+          NUMBER: ${{ github.event.issue.number }}
+        run: | # expect: pwn-request
+          git fetch origin "pull/${NUMBER}/head:pr"
+          git switch pr
+          make bench

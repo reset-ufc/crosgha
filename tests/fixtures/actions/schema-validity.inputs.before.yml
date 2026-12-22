@@ -1,0 +1,24 @@
+# Input IDs must start with a letter or `_` and hold only alphanumeric characters, `-`, or `_`.
+name: Inputs
+description: Checks input IDs.
+inputs:
+  9bad: # expect: schema-validity
+    description: Starts with a digit.
+  bad.id: # expect: schema-validity
+    description: Holds a dot.
+  has space: # expect: schema-validity
+    description: Holds a space.
+  -leading: # expect: schema-validity
+    description: Starts with a dash.
+  _ok:
+    description: Starts with an underscore.
+  num-octocats:
+    description: Holds a dash.
+  MyInput:
+    description: Upper case is a readability note, not a schema error.
+runs:
+  using: composite
+  steps:
+    - name: Echo
+      run: echo done
+      shell: bash

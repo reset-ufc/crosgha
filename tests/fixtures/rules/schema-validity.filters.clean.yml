@@ -1,0 +1,27 @@
+name: Filters
+on:
+  push:
+    branches: [main, 'release/**']
+    tags:
+      - 'v*'
+      - '!v0*'
+    paths:
+      - 'src/**'
+      - '!src/vendor/**'
+      - '[0-9]'
+  pull_request:
+    branches-ignore: [dev]
+    paths-ignore:
+      - 'docs/**'
+  pull_request_target:
+    branches: ['main', '!main-old']
+  workflow_run:
+    workflows: [Build]
+    types: [completed]
+    branches: [release]
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo ok

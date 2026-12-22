@@ -1,0 +1,21 @@
+name: NODE_OPTIONS through GITHUB_ENV
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: echo "NODE_OPTIONS=--require ./hook.js" >> "$GITHUB_ENV" # expect: github-env-injection
+      - run: printf 'NODE_OPTIONS=%s\n' "--require ./hook.js" >> "$GITHUB_ENV" # expect: github-env-injection
+      - run: | # expect: github-env-injection
+          cat >> "$GITHUB_ENV" <<EOT
+          NODE_OPTIONS=--require ./hook.js
+          EOT
+      - shell: pwsh
+        run: | # expect: github-env-injection
+          "NODE_OPTIONS=--require ./hook.js" | Out-File -Append -FilePath $env:GITHUB_ENV
+      # Another variable, a file that is not GITHUB_ENV, and a name that only starts the same.
+      - run: echo "NODE_OPTIONS_LIMIT=1" >> "$GITHUB_ENV"
+      - run: echo "NODE_OPTIONS=--require ./hook.js" > options.txt
+      - run: echo "NODE_OPTIONS=--require ./hook.js" >> "$GITHUB_PATH"

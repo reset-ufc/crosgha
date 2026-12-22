@@ -9,6 +9,7 @@ mod common;
 
 use common::{TempDir, bin, copy_tree, fixture};
 use std::fs;
+use std::path::Path;
 
 #[test]
 fn prints_version() {
@@ -715,4 +716,110 @@ fn readability_reports_workflow_file_names_that_are_not_lower_case_kebab() {
         ["CI build.yml", "deploy.v2.yml", "release_please.yaml"],
         "{report}"
     );
+}
+
+#[test]
+fn workflow_file_size_limit_allows_exactly_500_kib() {
+    // The limits page says "500 KB" without defining it; the rule reads it as 512000 bytes.
+    const LIMIT: usize = 500 * 1024;
+    let base = "name: Size\non: push\npermissions: {}\njobs:\n  build:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n      - run: echo hi\n";
+    let dir = TempDir::new("file-size");
+    let padded = |bytes: usize| format!("{base}#{}\n", "x".repeat(bytes - base.len() - 2));
+    fs::write(dir.join("at-limit.yml"), padded(LIMIT)).unwrap();
+    fs::write(dir.join("over-limit.yml"), padded(LIMIT + 1)).unwrap();
+    let report = |file: &str| {
+        let output = bin().arg(dir.join(file)).output().unwrap();
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert!(!report("at-limit.yml").contains("workflow file is"));
+    assert!(
+        report("over-limit.yml")
+            .contains("workflow file is 512001 bytes; the maximum is 512000 (500 KB)")
+    );
+}
+
+/// `--sarif-file` never replaces an input of the scan or a file in `.github/workflows`. Every
+/// refused path exits 2 with its file unchanged, and `--fix` writes no fix either.
+#[cfg(unix)]
+#[test]
+fn sarif_file_refuses_inputs_and_workflow_directories() {
+    use std::os::unix::fs::symlink;
+
+    const ACTION: &str = "name: Sample\ndescription: Sample\nruns:\n  using: composite\n  steps:\n    - run: echo hi\n      shell: bash\n";
+    let dir = TempDir::new("sarif-refusal");
+    let workflows = dir.join(".github/workflows");
+    fs::create_dir_all(&workflows).unwrap();
+    let workflow = fs::read_to_string(fixture("rules/persist-credentials.before.yml")).unwrap();
+    fs::write(workflows.join("ci.yml"), &workflow).unwrap();
+    fs::write(dir.join("action.yml"), ACTION).unwrap();
+    symlink(".github/workflows/ci.yml", dir.join("linked.sarif")).unwrap();
+    symlink(".github/workflows/new.yml", dir.join("dangling.sarif")).unwrap();
+
+    let refused = |sarif: &Path, input: &str, fix: bool| {
+        let mut command = bin();
+        command
+            .current_dir(&*dir)
+            .args(["--offline", "--no-config"]);
+        if fix {
+            command.arg("--fix");
+        }
+        let output = command
+            .arg("--sarif-file")
+            .arg(sarif)
+            .arg(input)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(output.status.code(), Some(2), "{sarif:?}: {stderr}");
+        assert!(stderr.contains("refused"), "{sarif:?}: {stderr}");
+        assert_eq!(
+            fs::read_to_string(workflows.join("ci.yml")).unwrap(),
+            workflow,
+            "{sarif:?}"
+        );
+        assert_eq!(fs::read_to_string(dir.join("action.yml")).unwrap(), ACTION);
+    };
+    let relative = Path::new(".github/workflows/ci.yml");
+    refused(relative, ".github/workflows", false);
+    refused(&workflows.join("ci.yml"), ".github/workflows", false);
+    refused(Path::new("linked.sarif"), ".github/workflows", false);
+    refused(Path::new("action.yml"), "action.yml", false);
+    refused(relative, ".github/workflows", true);
+    refused(Path::new("action.yml"), "action.yml", true);
+    // A target that does not exist yet, directly or through a dangling link, is refused too.
+    refused(
+        Path::new(".github/workflows/new.sarif"),
+        ".github/workflows",
+        false,
+    );
+    refused(Path::new("dangling.sarif"), ".github/workflows", false);
+    assert!(!workflows.join("new.yml").exists());
+    assert!(!workflows.join("new.sarif").exists());
+}
+
+/// `--sarif-file` writes any other path, including one that already holds an older report.
+#[test]
+fn sarif_file_replaces_an_existing_report() {
+    let dir = TempDir::new("sarif-replace");
+    let workflows = dir.join(".github/workflows");
+    fs::create_dir_all(&workflows).unwrap();
+    fs::write(
+        workflows.join("ci.yml"),
+        fs::read_to_string(fixture("rules/persist-credentials.before.yml")).unwrap(),
+    )
+    .unwrap();
+    let report = dir.join("reports/results.sarif");
+    fs::create_dir_all(report.parent().unwrap()).unwrap();
+    fs::write(&report, "stale report").unwrap();
+
+    let output = bin()
+        .current_dir(&*dir)
+        .args(["--offline", "--no-config", "--fail-on", "none"])
+        .args(["--sarif-file", "reports/results.sarif"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{:?}", output.stderr);
+    let sarif: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&report).unwrap()).unwrap();
+    assert_eq!(sarif["version"], "2.1.0");
 }

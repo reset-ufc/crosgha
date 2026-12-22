@@ -9,7 +9,7 @@ preserving comments and formatting. `crosgha` stands for aCtions Repair Of miSco
   only steps run on composite `runs.steps` (`Reads` in `src/rules/mod.rs`). With `--follow-actions` (opt-in, needs a
   token), actions called from other repositories are read at their commit through the GitHub API and checked too,
   followed through composite actions; findings name the chain of `uses:` lines and are never fixed.
-- **Rules:** 51 cover every tag of the curated taxonomy: 43 per file (workflow or action), 3 per repository, and 5
+- **Rules:** 61 cover every tag of the curated taxonomy: 52 per file (workflow or action), 4 per repository, and 5
   that query the GitHub API.
 - **Fixes:** only `persist-credentials`, `removed-feature` (setup-java distributions), `deprecated-command`
   (workflow commands to environment files), `embedded-script-lint` (quotes and braces environment file paths,
@@ -28,9 +28,8 @@ preserving comments and formatting. `crosgha` stands for aCtions Repair Of miSco
 - **Entry points:** the CLI, `crosgha hook install` (git pre-push hook), and the Action with a sha256-verified
   release binary, in report mode or PR mode (`fix: pull-request`, optionally with `dangerously-auto-merge`).
 
-This repo is published on its own. When it is checked out inside the research workspace, `CLAUDE.workspace.md` is a
-local-only symlink to the workspace guide, which covers the tool map, curated smell taxonomy, and reproduction harness.
-It is listed in `.git/info/exclude` and never committed.
+This repo is published on its own. The research workspace around it has its own guide (`../CLAUDE.md`), which covers the
+tool map, curated smell taxonomy, and reproduction harness.
 
 ## Commands
 
@@ -39,7 +38,7 @@ It is listed in `.git/info/exclude` and never committed.
 | One-time hook setup after cloning | `make setup` (sets `core.hooksPath=.githooks`) |
 | Build / run | `cargo build --release` · `cargo run` |
 | Format Rust | `cargo fmt-style` (never plain `cargo fmt`: it skips the options of rule 6) |
-| Everything the pre-push hook checks | `make check` (whitespace, `cargo fmt-style --check`, clippy `-D warnings`, tests, dogfood, cargo-deny). When a push changes no path listed in `ci.yml`'s `paths`, CI does not run and the hook checks only whitespace |
+| Everything the pre-push hook checks | `make check` (whitespace, `cargo fmt-style --check`, clippy `-D warnings`; a push that changes no Rust code or lint configuration skips the last two). Tests, dogfood, cargo-deny, and `mkdocs build --strict` run only in CI, on pushes to `master` and `next` and on pull requests to them, when the change touches a path listed in `ci.yml` or `docs.yml` (`docs.yml` runs on no push to `next`, since its push deploys the site) |
 | Rule catalog (id, tag, severity, persona, scope) | `cargo run -- --list-rules` (`-f json` adds summaries, equivalents, and `configurable`) |
 | Release plan preview (offline) | `.tools/bin/dist plan` |
 
@@ -52,7 +51,7 @@ Before creating, editing, or moving a file, read the accepted entries in `docs/s
    - generic crates, with caret requirements: `anstream`, `anstyle`, `clap`, `serde`, `serde_json`, `ureq`
    - allowed but unused, pinned with `=` if ever added: `github-actions-models`, `github-actions-expressions`
 
-   Never embed, vendor, or shell out to another detector (zizmor's audit crate, actionlint, poutine, …) for detection or fix validation. Rule *concepts* come from the literature and tool docs, cited in code comments. Our own untrusted-context list is derived from GitHub's docs. Schemas are data, not detectors: key sets may be derived from GitHub's published schema (`actions/languageservices`) and cross-checked against SchemaStore, each cited with a commit SHA in a code comment, but no JSON Schema validator crate and no vendored schema file, since SchemaStore disagrees with GitHub's schema and is the source ghlint validates against. No third-party linter runs on this repo either: crosgha checks our own workflows in CI and the pre-push hook. cargo-deny is allowed because it checks dependencies, not workflows: RustSec advisories, licenses, sources, and a ban on detector crates (`deny.toml`). `clippy.toml` enforces rules 1 and 2 (and part of rule 6): only `src/hook.rs` runs a process, and only `filesystem::replace` writes a workflow. Compatibility is allowed: reading another tool's config format, accepting its rule IDs as aliases, and rewriting its Action step in `migrate`. Running or porting its detection logic is not.
+   Never embed, vendor, or shell out to another detector (zizmor's audit crate, actionlint, poutine, …) for detection or fix validation. Rule *concepts* come from the literature and tool docs, cited in code comments. Our own untrusted-context list is derived from GitHub's docs. Schemas are data, not detectors: key sets may be derived from GitHub's published schema (`actions/languageservices`) and cross-checked against SchemaStore, each cited with a commit SHA in a code comment, but no JSON Schema validator crate and no vendored schema file, since SchemaStore disagrees with GitHub's schema and is the source ghlint validates against. No third-party linter runs on this repo either: crosgha checks our own workflows in CI. cargo-deny is allowed because it checks dependencies, not workflows: RustSec advisories, licenses, sources, and a ban on the `zizmor` crate (`deny.toml`). `clippy.toml` enforces rules 1 and 2 (and part of rule 6): only `src/hook.rs` runs a process, and only `filesystem::replace` writes a workflow. Compatibility is allowed: reading another tool's config format, accepting its rule IDs as aliases, and rewriting its Action step in `migrate`. Running or porting its detection logic is not.
 2. **Fix validation is ours.** A fix is accepted only when all three hold:
    - the patched file re-parses
    - the targeted smell is gone and no new smell appeared
@@ -68,7 +67,7 @@ Before creating, editing, or moving a file, read the accepted entries in `docs/s
    - `concurrency` in CI
    - `persist-credentials: false`
 
-   `.githooks/pre-push` and CI run crosgha on `.github/workflows` with `--offline --persona pedantic`. Accepted exceptions need a written reason in a comment next to the exception.
+   CI runs crosgha on `.github/workflows` with `--offline --persona pedantic`. Accepted exceptions need a written reason in a comment next to the exception.
 5. **Toolchain.** The Rust toolchain is pinned only in `mise.toml` (1.97), matching the workspace; `rust-version` in `Cargo.toml` declares the same minimum. `.githooks/pre-push` re-runs itself under `mise exec` when mise is not active in the calling shell (e.g., `gh repo create --push`, IDEs), so it never falls back to rustup's default toolchain. CI installs it with `jdx/mise-action`, whose mise binary is pinned by version and sha256. Local CLIs (e.g., `dist`, `cargo-deny`) live in `.tools/` (gitignored), installed with `cargo install --root .tools <crate> --locked`.
 6. **Rust style.** Every Rust change, in `src/` and `tests/`, must follow [docs/rust-style.md](docs/rust-style.md), an adapted copy of the Google Rust Style Guide. Read it before writing or reviewing Rust. A change that breaks it is not done, even when it compiles and the tests pass.
    - **Checked by tools:** `cargo fmt-style --check` and clippy `-D warnings` run in `.githooks/pre-push` and CI, configured in `.cargo/config.toml`, `[lints.clippy]` in `Cargo.toml`, `clippy.toml`, and `src/lib.rs`. Fix the code instead of weakening them. An accepted exception is `#[expect(clippy::<lint>, reason = "...")]` on the smallest item that needs it, never `#[allow]` and never `--no-verify`.
@@ -124,6 +123,7 @@ install.sh                  `curl | sh` installer: verified release binary into 
 docs/ARCHITECTURE.md        Module interfaces and Action flow
 docs/rust-style.md          Rust style guide (rule 6)
 docs/*.md                   User docs linked from README.md; docs/rules.md is checked against the code by tests/report.rs
+docs/standards.md           Published standards (OWASP, SLSA, OpenSSF, CIS) mapped to rules; docs/github-guidance.md does GitHub's
 docs/rule-examples.md       Generated from tests/fixtures/: `CROSGHA_BLESS=1 cargo test --test report`
 tests/cli.rs                end-to-end scans: inputs, discovery, exit status, flags
 tests/{fix,config,report,repository,migrate,hook}.rs  end-to-end tests per feature
@@ -133,7 +133,7 @@ tests/action.rs             Action entry point against a local release server
 tests/install.rs            install.sh piped into sh against the same server
 tests/common/               shared test helpers: the binary, fixtures, TempDir, the fake GitHub API, the release server
 tests/fixtures/             rules/, actions/, online/ (+ api.json), repos/, follow/, migrate/, and CLI inputs
-.githooks/                  commit-msg (Conventional Commits), pre-push (full check)
+.githooks/                  commit-msg (Conventional Commits), pre-push (whitespace, format, lint)
 .github/workflows/          ci.yml, release-please.yml (tags, draft release, dispatches release.yml), release.yml (cargo-dist, workflow_dispatch only)
 release-please-config.json  release PR + changelog config (manifest: .release-please-manifest.json)
 dist-workspace.toml         cargo-dist target: x86_64-unknown-linux-musl only (static, so it also runs in Alpine job containers)
@@ -148,3 +148,28 @@ deny.toml                   cargo-deny: advisories, licenses, sources, banned de
 - "Allow GitHub Actions to create and approve pull requests" is enabled, so release-please can open its release PR.
 
 No PAT or secret is needed: `release-please.yml` dispatches `release.yml` with the default `GITHUB_TOKEN`.
+
+## Merge order around a release
+
+After you merge a release pull request, merge nothing that changes `.github/workflows/`, Dependabot updates included,
+until `release.yml` has published the release (`gh release list --limit 1` shows the new tag as `Latest`).
+
+`GITHUB_TOKEN` cannot create or edit a release whose commit has other workflow files than the default branch: GitHub
+answers `403 Resource not accessible by integration` ([REST: releases](https://docs.github.com/en/rest/releases/releases)).
+v0.26.2 hit this when a pull request that changed `ci.yml` and `release.yml` was merged two seconds after the release
+pull request: release-please could not create the tag, so there was neither a tag nor a release.
+
+To recover, do by hand what the token cannot. `gh auth status` must list the `workflow` scope.
+
+1. Set the version, the merge commit of the release pull request, and its number:
+   `TAG=vX.Y.Z; SHA=<commit>; PR=<number>`
+2. Create the tag, unless `git ls-remote --tags origin "$TAG"` already prints it:
+   `gh api repos/reset-ufc/crosgha/git/refs -f ref="refs/tags/$TAG" -f sha="$SHA"`
+3. Save the section of this version from `CHANGELOG.md` at that commit as `notes.md`, then create the draft:
+   `gh release create "$TAG" --draft --verify-tag --target "$SHA" --title "$TAG" --notes-file notes.md`
+4. Mark the pull request as released, so that release-please moves on:
+   `gh pr edit "$PR" --remove-label "autorelease: pending" --add-label "autorelease: tagged"`
+5. Build and attach the binary: `gh workflow run release.yml --ref "$TAG" -f tag="$TAG"`
+6. That run fails with the same 403 in its last step, "Create GitHub Release", after it uploads the files. Download them
+   with `gh release download "$TAG"` and check them with `sha256sum -c sha256.sum`.
+7. Publish the draft: `gh release edit "$TAG" --draft=false`

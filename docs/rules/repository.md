@@ -1,7 +1,7 @@
 # Repository
 
-These two rules read the repository around the workflows: which security tooling it runs, from the files next to the
-workflows, and how its Actions settings are configured, from the GitHub API.
+These rules read the repository around the workflows: which security tooling it runs, from the files next to the
+workflows, how its Actions settings are configured, from the GitHub API, and how its `workflow_run` workflows chain.
 
 ## `missing-security-tooling`
 
@@ -11,15 +11,16 @@ Repositories should run dependency updates, CodeQL, dependency review, and OpenS
 |---|---|---|---|---|
 | note | auditor | repository | none | none |
 
-**What it reports.** Four separate findings, one per missing piece. The first is reported when none of the eight update
-configs exists: `.github/dependabot.yml`, `.github/dependabot.yaml`, `.github/renovate.json`,
-`.github/renovate.json5`, `renovate.json`, `renovate.json5`, `.renovaterc`, `.renovaterc.json`. The other three are
-reported when the text of the `.github/workflows/*.yml` and `*.yaml` files, read without case, holds no
-`github/codeql-action/`, no `actions/dependency-review-action`, and no `ossf/scorecard-action`. Text is matched, not
-YAML: a mention in a comment counts, and a workflow that calls one of those actions through another action is not
-recognized. Apart from the update configs, it reads nothing outside `.github/workflows`, and inline ignore comments and
-the config `ignore` entries do not apply to it, because its findings apply to the whole repository. Disable it with
-`rules.missing-security-tooling.disable` ([configuration](../configuration.md#config-file)).
+**What it reports.** Four separate findings, one per missing piece. The first is reported when no update config exists:
+`.github/dependabot.yml` or `.yaml`, `.renovaterc`, or a `renovate.json`, `.github/renovate.json`, or `.renovaterc.json`
+(also with the extensions `.jsonc` and `.json5`). The other three are reported when no step of the
+`.github/workflows/*.yml` and `*.yaml` files uses `github/codeql-action/analyze`, `actions/dependency-review-action`, or
+`ossf/scorecard-action`. The names are read without case. A step that calls one of them through another action or a
+reusable workflow is not recognized, and neither is CodeQL's default setup, which has no workflow file. What an update
+config or a scanner step is set to do is not read. Apart from the update configs, it reads nothing outside
+`.github/workflows`, and inline ignore comments and the config `ignore` entries do not apply to it, because its findings
+apply to the whole repository. Disable it with `rules.missing-security-tooling.disable`
+([configuration](../configuration.md#config-file)).
 
 **Why it matters.** Fares et al. (arXiv [2601.14455](https://arxiv.org/abs/2601.14455), hardening gap FGB-05) and
 StepSecurity's secure-repo checks cover these controls
@@ -48,7 +49,7 @@ jobs:
         run: make test
 ```
 
-Run on the fixture repository with `--offline`:
+Run on the fixture repository with `--offline --persona auditor`:
 
 ```text
 note[missing-security-tooling]: repository has no automated dependency updates (Dependabot or Renovate)
@@ -113,9 +114,9 @@ the repository. `can_approve_pull_request_reviews` lets `GITHUB_TOKEN` approve p
 an approval that a person was meant to give.
 
 The rule queries the GitHub API, so `--offline` skips it silently, and so does a scan with no token. It needs a token
-with the Administration (read) repository permission or a classic token's `repo` scope, which `GITHUB_TOKEN` cannot be
-granted, so under Actions it is skipped with a warning; a local input also needs `--repository owner/name`, and a
-remote input checks its own repository ([configuration](../configuration.md#online-rules)).
+with the Administration (read) permission or a classic `repo` scope, which `GITHUB_TOKEN` cannot get, so under Actions
+it is skipped with a warning. A local input also needs `--repository owner/name`; a remote input checks its own
+repository ([configuration](../configuration.md#online-rules)).
 
 **Example.** The [fixture](https://github.com/reset-ufc/crosgha/tree/master/tests/fixtures/repos/repo-org-settings) is a
 repository whose workflow declares no token scopes. The rule does not read the workflow; it reads the API response
@@ -143,3 +144,49 @@ permissions to `read` and leave the pull request approval setting off, which is 
 GitHub. To ignore a finding, see [ignoring findings](../configuration.md#ignoring-findings).
 
 All fixtures for this rule: [examples](../rule-examples.md#repo-org-settings).
+
+## `workflow-run-chain`
+
+Workflows chained by `workflow_run` should stay within three levels, or the deeper ones never run.
+
+| Severity | Persona | Scope | Fix | Equivalent in |
+|---|---|---|---|---|
+| warning | regular | repository | none | none |
+
+**What it reports.** The first workflow of a chain that GitHub never starts, the one at level four, on its `workflow_run`
+trigger. The message names the chain by workflow name, for example `Build -> Test -> Package -> Publish -> Notify`. The
+initial workflow, which another trigger starts, is level zero. A workflow listed in `workflow_run.workflows` is matched by
+its exact `name`, or, when it has no `name`, by its path under `.github/workflows`, the name GitHub displays for it. Every
+workflow with the name is a parent. A workflow that several others name runs when any one of them completes, so it is
+reported only when every chain to it is too long. A cycle ends the walk, so it cannot make a workflow deeper. The rule
+reports nothing when a workflow file cannot be read or parsed, because that file could be a parent of others. Names are
+not patterns, since GitHub documents none for `workflows`. Disable it with `rules.workflow-run-chain.disable`
+([configuration](../configuration.md#config-file)).
+
+**Why it matters.** GitHub's documentation says: "You can't use `workflow_run` to chain together more than three levels of
+workflows. For example, if you attempt to trigger five workflows (named `B` to `F`) to run sequentially after an initial
+workflow `A` has run (that is: `A` → `B` → `C` → `D` → `E` → `F`), workflows `E` and `F` will not be run."
+([events-that-trigger-workflows.md:1210](https://github.com/github/docs/blob/44f009da482ef1470b37ffea456821014d892a1f/content/actions/reference/workflows-and-actions/events-that-trigger-workflows.md#L1210))
+A workflow in a fourth level never runs, so its checks and deploy steps never happen.
+
+**Example.** The fixture repository `tests/fixtures/repos/workflow-run-chain` has five workflows in a chain, and the fifth
+is reported. The last one, `05-notify.yml`, is:
+
+```yaml
+name: Notify
+on:
+  workflow_run:
+    workflows: [Publish]
+    types: [completed]
+permissions: {}
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: make
+```
+
+The fixture also holds the cases that must not be reported: a chain of exactly three levels, a shared name reached from a
+root, a cycle with and without a root, and an unnamed workflow that starts a chain. The test
+`workflow_run_chains_report_only_the_workflow_at_the_fourth_level` asserts the two findings and their messages.

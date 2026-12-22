@@ -1,0 +1,18 @@
+name: perms-caller
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  inherits:
+    uses: ./.github/workflows/wide.yml
+  equal:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/equal.yml
+  unlisted:
+    uses: ./.github/workflows/issues.yml
+  empty:
+    permissions: {}
+    uses: ./.github/workflows/readall.yml

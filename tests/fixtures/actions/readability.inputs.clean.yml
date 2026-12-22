@@ -1,0 +1,13 @@
+name: Inputs
+description: Checks input ID case.
+inputs:
+  my-input:
+    description: Lower case.
+  num-octocats:
+    description: Lower case with a dash.
+runs:
+  using: composite
+  steps:
+    - name: Echo
+      shell: bash
+      run: echo done

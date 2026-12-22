@@ -1,0 +1,17 @@
+name: Comment commands
+on:
+  issue_comment:
+    types: [created]
+permissions: {}
+env:
+  DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+jobs:
+  # The workflow-level `env` reaches every job, so this job reads a secret.
+  deploy: # expect: unchecked-comment-actor
+    if: github.event.comment.body == '/deploy'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - run: make deploy

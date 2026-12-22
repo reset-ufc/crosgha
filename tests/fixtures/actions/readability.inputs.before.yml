@@ -1,0 +1,16 @@
+# Input IDs are recommended in lower case; `schema-validity` reports the invalid ones.
+name: Inputs
+description: Checks input ID case.
+inputs:
+  MyInput: # expect: readability
+    description: Upper case.
+  num-Octocats: # expect: readability
+    description: Mixed case.
+  lower:
+    description: Lower case.
+runs:
+  using: composite
+  steps:
+    - name: Echo
+      shell: bash
+      run: echo done

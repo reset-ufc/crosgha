@@ -3,7 +3,7 @@
 aCtions Repair Of miSconfigured GitHub Actions: a Rust CLI and GitHub Action that detects smells in GitHub Actions
 workflows and fixes them deterministically without changing comments or formatting.
 
-- 51 rules cover the smell taxonomy: 43 check workflow or action files, 3 check the repository, and 5 query the GitHub
+- 61 rules cover the smell taxonomy: 52 check workflow or action files, 4 check the repository, and 5 query the GitHub
   API.
 - Output is text, JSON, SARIF 2.1.0, GitHub annotations (the default under `GITHUB_ACTIONS=true`), or brief lines for
   AI agents.
@@ -67,6 +67,7 @@ request with the fixes ([GitHub Action](action.md)).
 | [Rules by dimension](rules/supply-chain.md) | Each rule explained with an example, its output, and how to fix it: [supply chain](rules/supply-chain.md), [injection](rules/injection.md), [permissions and secrets](rules/permissions-secrets.md), [runners](rules/runner.md), [maintainability](rules/maintainability.md), [correctness](rules/correctness.md), [repository](rules/repository.md) |
 | [Rule examples](rule-examples.md) | Non-compliant and compliant YAML for every rule, generated from the tests |
 | [What GitHub's documentation asks](github-guidance.md) | GitHub's normative statements mapped to the rule that checks each |
+| [Published standards](standards.md) | OWASP, SLSA, OpenSSF, and CIS recommendations mapped to the rule that checks each |
 | [Architecture](ARCHITECTURE.md) | Module interfaces, the rule contract, and fix safety |
 | [Rust style](rust-style.md) | The Rust style guide for contributors |
 

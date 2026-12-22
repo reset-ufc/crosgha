@@ -1,0 +1,37 @@
+name: Comment commands
+on:
+  issue_comment:
+    types: [created]
+  pull_request:
+    branches: [main]
+permissions: {}
+jobs:
+  label:
+    if: github.event.issue.pull_request && github.event.comment.body == '/triage'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          persist-credentials: false
+      - name: Read and label the pull request through the API
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.issue.number }}
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/pulls/${NUMBER}/files" --jq '.[].filename' > files.txt
+          gh pr edit "${NUMBER}" --add-label triage
+          git fetch origin main
+  # Only the pull_request run has a head_ref; an issue_comment run checks out the default branch.
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          ref: ${{ github.head_ref }}
+          persist-credentials: false
+      - run: make build
