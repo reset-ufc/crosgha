@@ -17,11 +17,11 @@ does a local action named like one. Four kinds of job are skipped: jobs whose la
 `container` whose labels do not include `self-hosted` (harden-runner needs `sudo` on the VM); reusable-workflow callers,
 which have no steps of their own; and jobs whose steps all sit inside a `parallel` block.
 
-Second, every harden-runner step whose `egress-policy` is `audit`, in a job whose labels prove a Linux runner. Spaces around the value are trimmed
-and the case must match, as the action does: `Audit` fails the job instead. The labels prove Linux when they name a
-GitHub-hosted `ubuntu-*` label, or `linux` with `self-hosted`. Every label must be one of those or a default label of a
-Linux self-hosted runner (`x64`, `arm`, `arm64`), so a custom label or an expression leaves the job out. A matrix counts
-only when every value it shows is such a label. A step that sets `policy`, or `use-policy-store` to anything but
+Second, every harden-runner step whose `egress-policy` is `audit`, in a job whose labels prove a Linux runner. Spaces
+around the value are trimmed and the case must match, as the action does: `Audit` fails the job instead. The labels
+prove Linux when they name a GitHub-hosted `ubuntu-*` label, or `linux` with `self-hosted`. Every label must be one of
+those or a default label of a Linux self-hosted runner (`x64`, `arm`, `arm64`), so a custom label or an expression
+leaves the job out. A matrix counts only when every value it shows is such a label. A step that sets `policy`, or `use-policy-store` to anything but
 `false`, is left out, because the policy can set the egress mode at run time. A missing `egress-policy` means `block`,
 so it is not reported.
 

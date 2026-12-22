@@ -56,7 +56,7 @@ const UNTRUSTED_RUNNER_TRIGGERS: &[&str] = &[
 ];
 
 /// Literal runner labels of a job from the string, list, and `labels` mapping forms of
-/// `runs-on`, without the expressions that `job_labels` drops.
+/// `runs-on`. Labels that are still an expression after the matrix is expanded are dropped.
 pub(super) fn job_labels<'a>(job: &common::Job<'a>) -> Vec<&'a str> {
     runner_values(job)
         .into_iter()
@@ -64,9 +64,9 @@ pub(super) fn job_labels<'a>(job: &common::Job<'a>) -> Vec<&'a str> {
         .collect()
 }
 
-/// Labels of a job, expanded from `runs-on` as `job_labels` does, but keeping the expressions that
-/// remain. A label that is exactly `${{ matrix.<key> }}`, or a dotted path into a matrix value
-/// such as `${{ matrix.config.os }}`, expands to the literal values under `strategy.matrix` and
+/// Runner labels of a job, with the expressions that no literal matrix value replaces. A label that
+/// is exactly `${{ matrix.<key> }}`, or a dotted path into a matrix value such as
+/// `${{ matrix.config.os }}`, expands to the literal values under `strategy.matrix` and
 /// `strategy.matrix.include[*]`.
 fn runner_values<'a>(job: &common::Job<'a>) -> Vec<&'a str> {
     let Some(runs_on) = job.get("runs-on") else {
@@ -201,7 +201,7 @@ const LINUX_SELF_HOSTED_LABELS: &[&str] = &["self-hosted", "linux", "x64", "arm"
 /// Whether the labels of a job prove a Linux runner: a GitHub-hosted `ubuntu-*` label, or `linux` with
 /// `self-hosted`. Every label must be one of those or a Linux self-hosted default, so an expression, a
 /// custom label, or a label of another system leaves the job out.
-pub(super) fn linux_job(job: &common::Job<'_>) -> bool {
+fn linux_job(job: &common::Job<'_>) -> bool {
     let labels = runner_values(job);
     let hosted_linux = |label: &str| {
         HOSTED_LABELS
