@@ -3970,7 +3970,7 @@ jobs:
     steps:
       - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
         with:
-          egress-policy: audit
+          egress-policy: audit # expect: runtime-monitoring
       - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
         with: { persist-credentials: false }
   reuse:
@@ -3994,6 +3994,69 @@ jobs:
     timeout-minutes: 10
     steps:
       - run: npm test
+  # Audit on a Linux runner: reported at the input, in every job that names one.
+  audit-self-hosted:
+    runs-on: [self-hosted, linux]
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit # expect: runtime-monitoring
+  audit-self-hosted-container:
+    runs-on: [self-hosted, linux]
+    container: node:22@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit # expect: runtime-monitoring
+  # `core.getInput` trims the value, so surrounding spaces still select audit mode.
+  audit-spaces:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: " audit " # expect: runtime-monitoring
+  audit-late: # expect: runtime-monitoring
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with: { persist-credentials: false }
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit # expect: runtime-monitoring
+  # `use-policy-store: false` fetches no policy, so the audit stays.
+  audit-store-off:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit # expect: runtime-monitoring
+          use-policy-store: false
+  audit-matrix:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, ubuntu-22.04]
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit # expect: runtime-monitoring
+  audit-matrix-path:
+    runs-on: ${{ matrix.config.os }}
+    strategy:
+      matrix:
+        config:
+          - os: [self-hosted, linux]
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit # expect: runtime-monitoring
 ```
 
 **Compliant**
@@ -4016,6 +4079,128 @@ jobs:
       - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   reuse:
     uses: ./.github/workflows/reusable.yml
+  # Audit is reported only on a Linux runner, so these jobs run it where it is the only mode.
+  audit-windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit
+  audit-macos:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit
+  audit-self-hosted-windows:
+    runs-on: [self-hosted, windows]
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit
+  # The labels show no system, so the runner is not known to be Linux.
+  audit-no-system-label:
+    runs-on: [self-hosted, x64]
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit
+  audit-custom-label:
+    runs-on: [self-hosted, linux, gpu]
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit
+  # harden-runner does not monitor ubuntu-slim, nor a container job on a hosted runner.
+  audit-slim:
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit
+  audit-hosted-container:
+    runs-on: ubuntu-24.04
+    container: node:22@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit
+  # Only the literal `audit` counts. `Audit` fails the job, so it is not a silent audit.
+  audit-capitalized:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: Audit
+  # An expression may be `block`, and a missing input is `block` by default.
+  expression-policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: ${{ inputs.egress }}
+  missing-policy-input:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          allowed-endpoints: github.com:443
+  # A named policy or the policy store may set the egress mode, so the input is not read here.
+  named-policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit
+          policy: team-policy
+  policy-store:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit
+          use-policy-store: true
+  policy-store-expression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit
+          use-policy-store: ${{ inputs.store }}
+  # A matrix counts only when every value it shows is a Linux label.
+  matrix-with-windows:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit
+  matrix-with-expression:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, "${{ inputs.os }}"]
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          egress-policy: audit
 ```
 
 ## `runner-versioning`

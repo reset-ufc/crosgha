@@ -11,7 +11,7 @@ jobs:
           persist-credentials: false
       - uses: step-security/harden-runner@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
         with:
-          egress-policy: audit
+          egress-policy: audit # expect: runtime-monitoring
   mixed-case:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
