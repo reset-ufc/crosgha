@@ -28,6 +28,7 @@ fixtures.
 | `obfuscation` | `obfuscation` | warning | pedantic | workflow | steps | zizmor: `obfuscation` |  | [examples](rule-examples.md#obfuscation) |
 | `excessive-permissions` | `excessive-permissions` | warning | regular | workflow |  | zizmor: `excessive-permissions` |  | [examples](rule-examples.md#excessive-permissions) |
 | `workflow-level-permissions` | `excessive-permissions` | note | auditor | workflow |  | ghlint: `ExplicitJobPermissions` |  | [examples](rule-examples.md#workflow-level-permissions) |
+| `privileged-container` | `excessive-permissions` | warning | auditor | workflow |  |  |  | [examples](rule-examples.md#privileged-container) |
 | `missing-permissions-block` | `missing-permissions-block` | warning | pedantic | workflow |  | ghlint: `MissingJobPermissions` |  | [examples](rule-examples.md#missing-permissions-block) |
 | `secrets-exposure` | `secrets-exposure` | warning | regular | workflow |  | zizmor: `overprovisioned-secrets` |  | [examples](rule-examples.md#secrets-exposure) |
 | `job-level-secrets` | `secrets-exposure` | note | auditor | workflow |  |  |  | [examples](rule-examples.md#job-level-secrets) |

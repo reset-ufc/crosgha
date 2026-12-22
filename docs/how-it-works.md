@@ -223,7 +223,7 @@ $ crosgha --offline --persona pedantic -f json .github/workflows/build.yml
 }
 ```
 
-`sarif` is SARIF 2.1.0 with the rule metadata GitHub code scanning requires. The `rules` array carries all 56 rules,
+`sarif` is SARIF 2.1.0 with the rule metadata GitHub code scanning requires. The `rules` array carries all 57 rules,
 with their descriptions and help, so the sample is trimmed:
 
 ```console
