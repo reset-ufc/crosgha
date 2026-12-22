@@ -29,7 +29,7 @@ pub const COOLDOWN: Rule = Rule {
 // secure-repo checks (Dependabot, CodeQL, dependency review, OpenSSF Scorecard).
 pub const TOOLING: Rule = Rule {
     id: "missing-security-tooling",
-    summary: "Repositories should run dependency updates, CodeQL, dependency review, OpenSSF Scorecard, a secret scanner, and a workflow scanner.",
+    summary: "Repositories should update dependencies and run code, dependency, secret, license, and workflow scanners.",
     tag: "missing-security-tooling",
     severity: Severity::Note,
     persona: Persona::Auditor,
@@ -252,8 +252,9 @@ const UPDATE_CONFIGS: &[&str] = &[
     ".renovaterc.json5",
 ];
 
-// A `uses:` line of a job or step counts for every scanner, matched without case and with the exact owner and name.
-// A scanner with a CLI also counts a `run` step that starts it, read through `shell.rs`.
+// A `uses:` line matches a scanner's action without case and with the exact owner and name. A `docker://` image
+// matches by its name, without tag or digest. A `run` step counts for a CLI it starts directly, through `uvx`,
+// `pipx run`, or `uv run`, or through a program written as an expression that names the CLI.
 
 /// A `uses:` action that runs a scanner. `switches` are Super-Linter's variables: the action does not run the scanner
 /// when every one of them is set to `false` in the `env` of the step, its job, or the workflow.
@@ -264,10 +265,11 @@ struct Action {
 
 impl Action {
     const fn plain(name: &'static str) -> Self {
-        Self {
-            name,
-            switches: &[],
-        }
+        Self { name, switches: &[] }
+    }
+
+    const fn switched(name: &'static str, switches: &'static [&'static str]) -> Self {
+        Self { name, switches }
     }
 
     fn switched_off(&self, workflow: &Workflow, job: &Job, step: &Step) -> bool {
@@ -283,12 +285,12 @@ impl Action {
                             .is_some_and(|text| text.trim().eq_ignore_ascii_case("false"))
                 })
         };
-        !self.switches.is_empty() && self.switches.iter().all(|switch| off(switch))
+        !self.switches.is_empty() && self.switches.iter().all(|&switch| off(switch))
     }
 }
 
 /// A scanner that a workflow must run. `clis` are the programs a `run` step can start, each with the subcommands
-/// that scan; an empty list accepts any invocation.
+/// that scan; an empty list accepts any invocation that does not ask for its version or help.
 struct Scanner {
     what: &'static str,
     actions: &'static [Action],
@@ -302,7 +304,7 @@ struct Scanner {
 impl Scanner {
     fn runs(&self, workflow: &Workflow, job: &Job, step: &Step) -> bool {
         self.actions.iter().any(|action| {
-            step.uses_action(action.name) && !action.switched_off(workflow, job, step)
+            uses_matches(step, action.name) && !action.switched_off(workflow, job, step)
         }) || self
             .clis
             .iter()
@@ -313,25 +315,43 @@ impl Scanner {
 // CodeQL is its `analyze` action, as in OpenSSF Scorecard's SAST check; `upload-sarif` also uploads the results of other
 // tools https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/checks/raw/sast.go#L58
 //
-// Secret scanners: gitleaks/gitleaks-action https://github.com/gitleaks/gitleaks-action/blob/bcfb9cce635345aac9996cedc19b2de8e01b894f/README.md#L40
-// and trufflesecurity/trufflehog https://github.com/trufflesecurity/trufflehog/blob/385835b6f32f402592a6093a1bee8c8982784562/README.md#L755.
-// Their CLIs: `gitleaks git` and `gitleaks dir` https://github.com/gitleaks/gitleaks/blob/5f6ec56cfa6f8c67648d863582c7ae2f206d5c1c/README.md#L179
-// (`dir`, with its aliases, at #L184), and `trufflehog git`, `github`, and `filesystem`
-// https://github.com/trufflesecurity/trufflehog/blob/385835b6f32f402592a6093a1bee8c8982784562/README.md#L188
-// (also #L212 and #L265). Super-Linter runs GitLeaks unless `VALIDATE_GITLEAKS` is `false`, and its actions
-// and zizmor unless `VALIDATE_GITHUB_ACTIONS` and `VALIDATE_GITHUB_ACTIONS_ZIZMOR` are, since each defaults to `true`:
-// https://github.com/super-linter/super-linter/blob/1852d65d9b4e8a34bf7f290522253b84def5898e/README.md#L190 and the
-// variable table at #L429-L431. MegaLinter is not listed: its README names trufflehog among the scanners it runs
-// (https://github.com/oxsecurity/megalinter/blob/14c4af253492a3b235432b666e241ac7fd949b6b/README.md#L91), but not
-// when they run by default, and that depends on its flavor and config file.
+// Secret scanners. Actions: gitleaks/gitleaks-action https://github.com/gitleaks/gitleaks-action/blob/bcfb9cce635345aac9996cedc19b2de8e01b894f/README.md#L40,
+// its old name zricethezav/gitleaks-action (README.md#L15 of the same commit, which links the new name);
+// gacts/gitleaks https://github.com/gacts/gitleaks/blob/1a456184353648d3c8ccab6453fee4355b53759b/README.md#L70;
+// trufflesecurity/trufflehog https://github.com/trufflesecurity/trufflehog/blob/385835b6f32f402592a6093a1bee8c8982784562/README.md#L755;
+// GitGuardian/ggshield-action https://github.com/GitGuardian/ggshield-action/blob/60b8b0ad58c307757756e0aa127e23170ef73c2f/README.md#L41,
+// whose tree has no sub-action, so no sub-path is accepted.
+// CLIs: `gitleaks git` and `gitleaks dir`, with `detect` and `protect` that are deprecated since v8.19.0
+// https://github.com/gitleaks/gitleaks/blob/5f6ec56cfa6f8c67648d863582c7ae2f206d5c1c/README.md#L168 (`git` at #L179,
+// `dir` at #L184); `trufflehog git`, `github`, and `filesystem` https://github.com/trufflesecurity/trufflehog/blob/385835b6f32f402592a6093a1bee8c8982784562/README.md#L188.
+// Super-Linter runs GitLeaks unless `VALIDATE_GITLEAKS` is `false`; its README names the standard and slim images
+// https://github.com/super-linter/super-linter/blob/1852d65d9b4e8a34bf7f290522253b84def5898e/README.md#L190, and the
+// variable table at #L431 defaults the variable to `true`. Its old name github/super-linter is a fork that its
+// README warns "might not be current" (https://github.com/github/super-linter/blob/ecccb5e80af583b5e3d19585e7aba30a221dfbeb/README.md),
+// so older releases are accepted without being checked. MegaLinter is not listed, since which scanners it runs
+// depends on its flavor and configuration.
 //
-// Workflow scanners: zizmorcore/zizmor-action https://github.com/zizmorcore/zizmor-action/blob/3fad594c7b9a736b2a222eb753c7167a64c6b04b/README.md#L98,
-// raven-actions/actionlint https://github.com/raven-actions/actionlint/blob/b2c081142d48083ced1b35912160cab58b91b816/README.md#L36,
-// and this repository's own Action, `reset-ufc/crosgha`, whose name is in
-// https://github.com/reset-ufc/crosgha/blob/162d1023c7b0d60ce7258f78c38481e4dc7e2b2a/action.yml#L1.
-// Their CLIs: `zizmor` https://github.com/zizmorcore/zizmor/blob/cb7d0e4035c43ead75fef24cd84e40cf7c92422f/docs/quickstart.md#L30,
-// `actionlint` (with no argument it checks `.github/workflows`) https://github.com/rhysd/actionlint/blob/011a6d15e749bb3f2d771eed9c7aa0e7e3e10ee7/docs/usage.md#L8,
-// and `crosgha` https://github.com/reset-ufc/crosgha/blob/162d1023c7b0d60ce7258f78c38481e4dc7e2b2a/README.md#L33.
+// Workflow scanners. Actions: zizmorcore/zizmor-action https://github.com/zizmorcore/zizmor-action/blob/3fad594c7b9a736b2a222eb753c7167a64c6b04b/README.md#L98;
+// raven-actions/actionlint https://github.com/raven-actions/actionlint/blob/b2c081142d48083ced1b35912160cab58b91b816/README.md#L36;
+// reviewdog/action-actionlint https://github.com/reviewdog/action-actionlint/blob/20d7a256290ad9a886a9dee5bc8e5f2b0d094666/README.md#L40;
+// devops-actions/actionlint https://github.com/devops-actions/actionlint/blob/5abb0edcebb980cbaeaa7f753d52e903f6ed1866/README.md#L42;
+// the image `docker://rhysd/actionlint` https://github.com/rhysd/actionlint/blob/011a6d15e749bb3f2d771eed9c7aa0e7e3e10ee7/docs/usage.md#L251;
+// synacktiv/action-octoscan https://github.com/synacktiv/action-octoscan/blob/8240435152eb820d7e730de80414b90bb9f20a5b/README.md#L66;
+// boostsecurityio/poutine-action https://github.com/boostsecurityio/poutine-action/blob/badd750a259150be3b8b00823ad60849d539b96d/action.yml#L22;
+// and this repository's own Action, `reset-ufc/crosgha`, https://github.com/reset-ufc/crosgha/blob/162d1023c7b0d60ce7258f78c38481e4dc7e2b2a/action.yml#L1.
+// CLIs: `zizmor` https://github.com/zizmorcore/zizmor/blob/cb7d0e4035c43ead75fef24cd84e40cf7c92422f/docs/quickstart.md#L30;
+// `actionlint`, which with no argument checks `.github/workflows` https://github.com/rhysd/actionlint/blob/011a6d15e749bb3f2d771eed9c7aa0e7e3e10ee7/docs/usage.md#L8;
+// `crosgha` https://github.com/reset-ufc/crosgha/blob/162d1023c7b0d60ce7258f78c38481e4dc7e2b2a/README.md#L33;
+// `ghalint run` and `ghalint run-action` https://github.com/suzuki-shunsuke/ghalint/blob/62adc8cd659b6976c31f813051f562109aaf220c/README.md#L9;
+// `poutine analyze_local` https://github.com/boostsecurityio/poutine/blob/5816b278bdf32f83d6d0983c7758808d02c48ad0/README.md#L93;
+// `octoscan scan` https://github.com/synacktiv/octoscan/blob/e14a93f2a9a9527c39cc903d4eff1bb8e0459eaa/README.md#L48.
+// Super-Linter counts through its actionlint and zizmor variables, which default to `true` (the same table, #L429-#L430).
+//
+// Wrappers: `uvx zizmor` https://github.com/zizmorcore/zizmor/blob/cb7d0e4035c43ead75fef24cd84e40cf7c92422f/docs/installation.md#L45;
+// `uvx` and `uv tool run` https://github.com/astral-sh/uv/blob/cf84444f465fa1ecef4506859e348a96eb4df7f7/docs/guides/tools.md#L15;
+// `uv run` https://github.com/astral-sh/uv/blob/cf84444f465fa1ecef4506859e348a96eb4df7f7/docs/concepts/projects/run.md#L5;
+// `pipx run` https://github.com/pypa/pipx/blob/0804e40807c333b5fac3a3432747054ae26eed91/docs/README.md#L91.
+// Not recognized: `docker run` of a scanner image, which has no helper that reads its arguments.
 const SCANNERS: &[Scanner] = &[
     Scanner {
         what: "CodeQL workflow",
@@ -358,14 +378,17 @@ const SCANNERS: &[Scanner] = &[
         what: "secret scanner workflow",
         actions: &[
             Action::plain("gitleaks/gitleaks-action"),
+            Action::plain("zricethezav/gitleaks-action"),
+            Action::plain("gacts/gitleaks"),
             Action::plain("trufflesecurity/trufflehog"),
-            Action {
-                name: "super-linter/super-linter",
-                switches: &["VALIDATE_GITLEAKS"],
-            },
+            Action::plain("gitguardian/ggshield-action"),
+            Action::switched("super-linter/super-linter", &["VALIDATE_GITLEAKS"]),
+            Action::switched("super-linter/super-linter/slim", &["VALIDATE_GITLEAKS"]),
+            Action::switched("github/super-linter", &["VALIDATE_GITLEAKS"]),
+            Action::switched("github/super-linter/slim", &["VALIDATE_GITLEAKS"]),
         ],
         clis: &[
-            ("gitleaks", &["git", "dir"]),
+            ("gitleaks", &["git", "dir", "detect", "protect"]),
             ("trufflehog", &["git", "github", "filesystem"]),
         ],
         github_secrets: true,
@@ -376,13 +399,37 @@ const SCANNERS: &[Scanner] = &[
         actions: &[
             Action::plain("zizmorcore/zizmor-action"),
             Action::plain("raven-actions/actionlint"),
+            Action::plain("reviewdog/action-actionlint"),
+            Action::plain("devops-actions/actionlint"),
+            Action::plain("docker://rhysd/actionlint"),
             Action::plain("reset-ufc/crosgha"),
-            Action {
-                name: "super-linter/super-linter",
-                switches: &["VALIDATE_GITHUB_ACTIONS", "VALIDATE_GITHUB_ACTIONS_ZIZMOR"],
-            },
+            Action::plain("synacktiv/action-octoscan"),
+            Action::plain("boostsecurityio/poutine-action"),
+            Action::switched(
+                "super-linter/super-linter",
+                &["VALIDATE_GITHUB_ACTIONS", "VALIDATE_GITHUB_ACTIONS_ZIZMOR"],
+            ),
+            Action::switched(
+                "super-linter/super-linter/slim",
+                &["VALIDATE_GITHUB_ACTIONS", "VALIDATE_GITHUB_ACTIONS_ZIZMOR"],
+            ),
+            Action::switched(
+                "github/super-linter",
+                &["VALIDATE_GITHUB_ACTIONS", "VALIDATE_GITHUB_ACTIONS_ZIZMOR"],
+            ),
+            Action::switched(
+                "github/super-linter/slim",
+                &["VALIDATE_GITHUB_ACTIONS", "VALIDATE_GITHUB_ACTIONS_ZIZMOR"],
+            ),
         ],
-        clis: &[("zizmor", &[]), ("actionlint", &[]), ("crosgha", &[])],
+        clis: &[
+            ("zizmor", &[]),
+            ("actionlint", &[]),
+            ("crosgha", &[]),
+            ("ghalint", &["run", "run-action"]),
+            ("poutine", &["analyze_local"]),
+            ("octoscan", &["scan"]),
+        ],
         github_secrets: false,
         needs_workflows: true,
     },
@@ -411,25 +458,67 @@ fn mentions(text: &str) -> bool {
         .any(|needle| text.contains(needle))
 }
 
-/// Whether a `run` step of `step` starts `program` with one of `subcommands` as its first operand. A program
-/// that is an expression counts too, since the file does not show what it runs (a downloaded actionlint, for one).
-// ponytail: `zizmor --version` counts too. The upgrade is a list of scanning operands for each CLI.
+/// Whether `step` uses `action`: an `owner/repo[/path]` name, or a `docker://` image name without tag or digest.
+fn uses_matches(step: &Step, action: &str) -> bool {
+    match (
+        action.strip_prefix("docker://"),
+        step.uses().and_then(|uses| uses.strip_prefix("docker://")),
+    ) {
+        (Some(expected), Some(image)) => image_name(image).eq_ignore_ascii_case(expected),
+        (Some(_), None) => false,
+        (None, _) => step.uses_action(action),
+    }
+}
+
+fn image_name(image: &str) -> &str {
+    let name = image.split_once('@').map_or(image, |(name, _)| name);
+    name.rsplit_once(':')
+        .filter(|(_, tag)| !tag.contains('/'))
+        .map_or(name, |(image, _)| image)
+}
+
+/// Whether a `run` step of `step` starts `program` with one of `subcommands` as its first operand.
 fn cli_runs(step: &Step, program: &str, subcommands: &[&str]) -> bool {
     let Some(script) = step.run() else {
         return false;
     };
     shell::commands(script).iter().any(|command| {
         shell::program(&command.words).is_some_and(|invoked| {
-            invoked.path.contains("${{")
-                || (invoked.name == program
-                    && (subcommands.is_empty()
-                        || invoked
-                            .args
-                            .iter()
-                            .find(|arg| !arg.starts_with('-'))
-                            .is_some_and(|arg| subcommands.contains(arg))))
+            let (tool, args) = runner_tool(&invoked);
+            let named = if invoked.path.contains("${{") {
+                invoked.path.to_ascii_lowercase().contains(program)
+            } else {
+                tool == program
+            };
+            named && scans(args, subcommands)
         })
     })
+}
+
+/// The tool that `uvx`, `pipx run`, `uv tool run`, or `uv run` starts, without its version, with the operands after it.
+fn runner_tool<'a, 'w>(invoked: &shell::Program<'a, 'w>) -> (&'a str, &'w [&'a str]) {
+    let wrapped = match (invoked.name, invoked.args) {
+        ("uvx", [tool, rest @ ..]) | ("pipx", ["run", tool, rest @ ..]) => Some((*tool, rest)),
+        ("uv", ["tool", "run", tool, rest @ ..]) | ("uv", ["run", tool, rest @ ..]) => Some((*tool, rest)),
+        _ => None,
+    };
+    match wrapped {
+        Some((tool, rest)) => (tool.split_once('@').map_or(tool, |(name, _)| name), rest),
+        None => (invoked.name, invoked.args),
+    }
+}
+
+/// Whether the operands of a scanner call scan. Without a subcommand list, a call that asks for its version or help
+/// does not count.
+fn scans(args: &[&str], subcommands: &[&str]) -> bool {
+    if subcommands.is_empty() {
+        return !args
+            .iter()
+            .any(|arg| matches!(*arg, "--version" | "-version" | "-V" | "--help" | "-h"));
+    }
+    args.iter()
+        .find(|arg| !arg.starts_with('-'))
+        .is_some_and(|arg| subcommands.contains(arg))
 }
 
 /// Whether `step` sets the `with` input `key` to a value; an expression counts, since the file does not resolve it.

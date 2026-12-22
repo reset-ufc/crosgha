@@ -672,19 +672,38 @@ fn scan(args: &Args, paths: &[PathBuf], follower: Option<&GitHub>) -> Result<Sca
             )
         })
         .collect();
-    // Only `--repository` names the repository of local inputs, as for `repo-org-settings`.
-    let secret = match &args.repository {
-        Some(name) => secret_scanning(rules::detect_secret_scanning(name, &settings), &mut errors),
-        None => false,
-    };
-    let mut repository = per_config(
+    // Only `--repository` names the repository of local inputs, as for `repo-org-settings`. Each config group reads
+    // secret scanning with its own settings, so a directory's `missing-security-tooling` follows its config.
+    let secret_reads = per_config(
         &github_dirs,
         &mut configs,
         &mut settings,
         |dirs, settings| {
-            engine::parallel_map(dirs, |github| {
+            dirs.iter()
+                .map(|_| {
+                    args.repository
+                        .as_ref()
+                        .map(|name| rules::detect_secret_scanning(name, settings))
+                })
+                .collect()
+        },
+    );
+    let secrets: Vec<((PathBuf, bool), usize)> = github_dirs
+        .iter()
+        .zip(secret_reads)
+        .map(|((github, owner), read)| {
+            let secret = read.is_some_and(|checked| secret_scanning(checked, &mut errors));
+            ((github.clone(), secret), *owner)
+        })
+        .collect();
+    let mut repository = per_config(
+        &secrets,
+        &mut configs,
+        &mut settings,
+        |dirs, settings| {
+            engine::parallel_map(dirs, |(github, secret)| {
                 let root = github.parent().unwrap_or(Path::new("")).to_path_buf();
-                rules::detect_repository(&LocalTree::new(root, &parsed), settings, &runs, secret)
+                rules::detect_repository(&LocalTree::new(root, &parsed), settings, &runs, *secret)
             })
         },
     );

@@ -90,6 +90,11 @@ fn missing_release_cooldown_and_missing_security_tooling_check_the_repository() 
         !hardened.contains("[missing-security-tooling]"),
         "{hardened}"
     );
+    let other = scan("other-scanners");
+    assert!(
+        !other.contains("[missing-security-tooling]"),
+        "{other}"
+    );
 }
 
 #[test]

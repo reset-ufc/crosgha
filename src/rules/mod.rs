@@ -500,12 +500,9 @@ pub fn all() -> impl Iterator<Item = (&'static Rule, &'static str)> {
     let mut seen: Vec<&str> = Vec::new();
     files
         .chain(ONLINE.iter().map(|(rule, ..)| (*rule, "online")))
-        // TOOLING runs from `detect_repository`, not from the table, but it lists between COOLDOWN and UNLOCKED.
-        .chain([
-            (&repository::COOLDOWN, "repository"),
-            (&repository::TOOLING, "repository"),
-            (&repository::UNLOCKED, "repository"),
-        ])
+        .chain(REPOSITORY.iter().map(|(rule, _)| (*rule, "repository")))
+        // TOOLING runs from `detect_repository`, not from the table.
+        .chain([(&repository::TOOLING, "repository")])
         .chain([(&online::SETTINGS, "repository")])
         .chain([(&repository::WORKFLOW_RUN_CHAIN, "repository")])
         .filter(move |(rule, _)| {
@@ -586,8 +583,8 @@ pub fn detect_secret_scanning(
     settings: &Settings,
 ) -> Result<bool, crate::github::ApiError> {
     match &settings.github {
-        Some(github) => online::secret_scanning(github, repository),
-        None => Ok(false),
+        Some(github) if enabled(&repository::TOOLING, settings) => online::secret_scanning(github, repository),
+        _ => Ok(false),
     }
 }
 
