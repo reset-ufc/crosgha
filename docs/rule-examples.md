@@ -1310,7 +1310,7 @@ jobs:
 
 ## `secrets-exposure`
 
-Secrets must not be exposed to every step or read in bulk.
+Secrets must not be exposed to every step, printed by a step, or read in bulk.
 
 **Non-compliant**
 
@@ -1361,6 +1361,121 @@ jobs:
       - env:
           TOKEN: ${{ secrets.DEPLOY_TOKEN }}
         run: ./deploy
+```
+
+## `job-level-secrets`
+
+A secret in a job's `env` reaches every step; pass it to the step that reads it.
+
+**Non-compliant**
+
+`tests/fixtures/rules/job-level-secrets.before.yml`
+
+```yaml
+name: Job env
+on: [push]
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }} # expect: job-level-secrets
+      MODE: release
+    steps:
+      - run: make
+      - run: make publish
+  mixed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      REGISTRY: https://${{ secrets.REGISTRY_HOST }}/npm # expect: job-level-secrets
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }} # expect: job-level-secrets
+    steps:
+      - run: make
+      - run: make publish
+  one-step:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+    steps:
+      - run: make publish
+  not-secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      TOKEN: ${{ github.token }}
+      NOT_SECRET: ${{ 'secrets.NOPE' }}
+      TEXT: ${{ env.my_secrets.value }}
+      SELECTED: ${{ secrets[format('KEY_{0}', github.ref_name)] }}
+    steps:
+      - run: make
+      - run: make publish
+  step-env:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: make publish
+      - run: make
+```
+
+**Compliant**
+
+`tests/fixtures/rules/job-level-secrets.clean.yml`
+
+```yaml
+name: Job env
+on: [push]
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      MODE: release
+    steps:
+      - run: make
+      - env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: make publish
+  mixed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: make
+      - env:
+          REGISTRY: https://${{ secrets.REGISTRY_HOST }}/npm
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: make publish
+  one-step:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+    steps:
+      - run: make publish
+  not-secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      TOKEN: ${{ github.token }}
+      NOT_SECRET: ${{ 'secrets.NOPE' }}
+      TEXT: ${{ env.my_secrets.value }}
+      SELECTED: ${{ secrets[format('KEY_{0}', github.ref_name)] }}
+    steps:
+      - run: make
+      - run: make publish
+  step-env:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: make publish
+      - run: make
 ```
 
 ## `secrets-inherit`

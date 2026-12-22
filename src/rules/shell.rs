@@ -11,10 +11,12 @@ use crate::workflow::Workflow;
 
 const NOT_EMPTY: &str = "`commands` starts with one command and only grows while splitting";
 
-/// A simple command; `piped` when it reads the previous command's output through `|`.
+/// A simple command; `piped` when it reads the previous command's output through `|`, and
+/// `substituted` when it runs inside `$(...)` or backticks, so its output is not the log.
 pub struct Command<'a> {
     pub words: Vec<&'a str>,
     pub piped: bool,
+    pub substituted: bool,
 }
 
 /// The simple commands of `script`, split on newlines, `;`, `|`, `&`, `(`, `)`, and backticks
@@ -29,6 +31,7 @@ pub fn commands(script: &str) -> Vec<Command<'_>> {
     let mut commands = vec![Command {
         words: Vec::new(),
         piped: false,
+        substituted: false,
     }];
     let mut nesting = vec![Nesting::Code { open: 0, cases: 0 }];
     // Each pending heredoc, and the index of the command that reads it.
@@ -129,6 +132,7 @@ pub fn commands(script: &str) -> Vec<Command<'_>> {
                 commands.push(Command {
                     words: Vec::new(),
                     piped: false,
+                    substituted: false,
                 });
                 continue;
             }
@@ -165,6 +169,9 @@ pub fn commands(script: &str) -> Vec<Command<'_>> {
                     _ => nesting.push(Nesting::Backtick),
                 }
                 separate(&mut commands, bytes, index);
+            }
+            [b'&', ..] if redirects_ampersand(bytes, index) => {
+                start.get_or_insert(index);
             }
             [b'\n' | b';' | b'|' | b'&', ..] => {
                 end_word(&mut commands, &mut nesting, script, &mut start, index);
@@ -248,12 +255,18 @@ fn heredoc_body<'a>(script: &'a str, start: usize, heredoc: &Heredoc) -> (&'a st
     }
 }
 
+/// Whether the `&` at `bytes[index]` is part of a redirect (`>&2`, `<&3`, `&>file`), not a separator.
+fn redirects_ampersand(bytes: &[u8], index: usize) -> bool {
+    index > 0 && matches!(bytes[index - 1], b'>' | b'<') || bytes.get(index + 1) == Some(&b'>')
+}
+
 /// Starts the next command at the separator `bytes[index]`; a single `|` pipes into it.
 fn separate(commands: &mut Vec<Command<'_>>, bytes: &[u8], index: usize) {
     if !commands.last().expect(NOT_EMPTY).words.is_empty() {
         commands.push(Command {
             words: Vec::new(),
             piped: false,
+            substituted: false,
         });
     }
     let or = bytes.get(index + 1) == Some(&b'|') || index > 0 && bytes[index - 1] == b'|';
@@ -277,7 +290,14 @@ fn end_word<'a>(
     if word.is_empty() {
         return;
     }
-    let words = &mut commands.last_mut().expect(NOT_EMPTY).words;
+    let command = commands.last_mut().expect(NOT_EMPTY);
+    if command.words.is_empty() {
+        command.substituted = nesting
+            .iter()
+            .skip(1)
+            .any(|frame| !matches!(frame, Nesting::Double));
+    }
+    let words = &mut command.words;
     let first = words.iter().all(|word| KEYWORDS.contains(word));
     words.push(word);
     if let (true, Some(Nesting::Code { cases, .. })) = (first, nesting.last_mut()) {

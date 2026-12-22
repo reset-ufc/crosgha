@@ -1,8 +1,8 @@
 # Permissions and secrets
 
-These eight rules limit what a workflow can do with the `GITHUB_TOKEN` it is given and with the secrets it can read.
-Four of them read `permissions`, one reads workflow-level `env` and the expressions that reach `secrets`, one reads
-`secrets` on reusable workflow calls, and two read the steps and containers that hand credentials to something else.
+These nine rules limit what a workflow can do with the `GITHUB_TOKEN` it is given and with the secrets it can read. Four
+of them read `permissions`, two read `env` and the expressions that reach `secrets`, one reads `secrets` on reusable
+workflow calls, and two read the steps and containers that hand credentials to something else.
 
 ## `excessive-permissions`
 
@@ -244,25 +244,35 @@ All fixtures for this rule: [examples](../rule-examples.md#missing-permissions-b
 
 ## `secrets-exposure`
 
-Secrets must not be exposed to every step or read in bulk.
+Secrets must not be exposed to every step, printed by a step, or read in bulk.
 
 | Severity | Persona | Scope | Fix | Equivalent in |
 |---|---|---|---|---|
 | warning | regular | workflow | none | zizmor: `overprovisioned-secrets` |
 
-**What it reports.** Two things. Each workflow-level `env` entry whose value reads a named secret is reported, in every
-form the expression syntax allows: `secrets.NAME`, `SECRETS.NAME`, `secrets['NAME']`, and `secrets [ 'NAME' ]`. Then,
-any string in the file whose expression reads all secrets at once, `toJSON(secrets)`, or indexes `secrets[...]` with a
-key that is not a quoted literal, so the name is chosen at run time. Text that only looks like the context is not
-reported: a secret name inside a string literal (`${{ 'secrets.NOPE' }}`) or a longer path
-(`${{ env.my_secrets.value }}`). A job-level or step-level `env` that holds one named secret is not reported either;
-only the workflow level reaches every step.
+**What it reports.** Three things. Each workflow-level `env` entry whose value reads a named secret is reported, in
+every form the expression syntax allows: `secrets.NAME`, `SECRETS.NAME`, `secrets['NAME']`, and `secrets [ 'NAME' ]`.
+Then, any string in the file whose expression reads all secrets at once, `toJSON(secrets)`, or indexes `secrets[...]`
+with a key that is not a quoted literal, so the name is chosen at run time. Text that only looks like the context is not
+reported: a secret name inside a string literal (`${{ 'secrets.NOPE' }}`) or a longer path (`${{ env.my_secrets.value
+}}`). A job-level or step-level `env` is not reported here; see [`job-level-secrets`](#job-level-secrets) for the job
+level. Last, an `echo` or `printf` in a `run` step that prints a secret to the log. Only `bash` and `sh` steps are read.
+It reports a `${{ }}` that reads a named secret, or a `$NAME` whose innermost `env` value (step, then job, then
+workflow) is exactly one named secret. Single quotes keep `$NAME` literal, so `'$NAME'` is not reported, while `'${{
+secrets.NAME }}'` is reported. Not reported: a redirect of stdout to a file (`> "$GITHUB_OUTPUT"`, `> file`), a pipe (`|
+docker login`), a `::add-mask::` argument, and output of a command substitution. `>&2` and `/dev/stderr` reach the log,
+so they are reported. `secrets.GITHUB_TOKEN` is not reported here, because `readability` reports it in step values.
 
 **Why it matters.** The check follows ghalint 005 (workflow-level secrets in `env`) and zizmor's
 `overprovisioned-secrets`
-([`src/rules/permissions.rs`](https://github.com/reset-ufc/crosgha/blob/master/src/rules/permissions.rs)). An `env` entry
-is a value the runner puts in the environment of every step, and an expression that reads all secrets turns them into
-one string that any of those steps can print.
+([`src/rules/permissions.rs`](https://github.com/reset-ufc/crosgha/blob/master/src/rules/permissions.rs)). An `env`
+entry is a value the runner puts in the environment of every step, and an expression that reads all secrets turns them
+into one string that any of those steps can print. Printed text reaches the log, which anyone who can read the run can
+see. The runner masks the exact value of a secret in the log, but a transformed copy, such as a Base64 or URL-encoded
+one, is not masked unless it is registered too ([GitHub: secure
+use](https://docs.github.com/en/actions/reference/security/secure-use)). Redirects and quotes follow [Bash
+redirections](https://www.gnu.org/software/bash/manual/html_node/Redirections.html) and [Bash single
+quotes](https://www.gnu.org/software/bash/manual/html_node/Single-Quotes.html).
 
 **Example.**
 
@@ -287,7 +297,7 @@ warning[secrets-exposure]: workflow-level env exposes a secret to every step
 5 |   DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
   |   ^^^^^^^^^^^^ workflow
   |
-  = help: Secrets must not be exposed to every step or read in bulk.
+  = help: Secrets must not be exposed to every step, printed by a step, or read in bulk.
   = note: same as zizmor: overprovisioned-secrets
 
 warning[secrets-exposure]: expression reads every secret or a secret chosen at runtime
@@ -296,7 +306,7 @@ warning[secrets-exposure]: expression reads every secret or a secret chosen at r
 11 |       - run: echo '${{ toJSON(secrets) }}' > secrets.json
    |         ^^^ workflow
    |
-   = help: Secrets must not be exposed to every step or read in bulk.
+   = help: Secrets must not be exposed to every step, printed by a step, or read in bulk.
    = note: same as zizmor: overprovisioned-secrets
 
 Checked 1 workflow file: 8 findings (2 warnings, 6 notes).
@@ -319,9 +329,33 @@ jobs:
 ```
 
 **How to fix.** Move the secret to the `env` of the step that needs it, name the secret you read instead of indexing
-`secrets` at run time, and pass a value into a script through `env` instead of dumping `secrets` into a file. `--fix` does not rewrite this finding. To ignore a finding, see [ignoring findings](../configuration.md#ignoring-findings).
+`secrets` at run time, and pass a value into a script through `env` instead of dumping `secrets` into a file. For a
+printed secret, stop printing it, or write it to a file or an `env` variable the next step reads. `--fix` does not
+rewrite this finding. To ignore a finding, see [ignoring findings](../configuration.md#ignoring-findings).
 
 All fixtures for this rule: [examples](../rule-examples.md#secrets-exposure).
+
+## `job-level-secrets`
+
+A secret in a job's `env` reaches every step; pass it to the step that reads it.
+
+| Severity | Persona | Scope | Fix | Equivalent in |
+|---|---|---|---|---|
+| note | auditor | workflow | none | none |
+
+**What it reports.** Each `env` entry of a job with more than one step whose value reads a named secret, in the same
+forms that `secrets-exposure` reads at the workflow level. A job with one step is not reported, because its `env`
+reaches only that step. `secrets.GITHUB_TOKEN` is reported too, as the workflow-level check reports it. `github.token`
+is not a secret, so it is not reported.
+
+**Why it matters.** OWASP asks for secrets at the step level, not the job level ([GitHub Actions cheat sheet, line
+203](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L203)).
+It words this as a preference, so the rule runs only in `auditor`, and not in `regular`, where `secrets-exposure` runs.
+
+**How to fix.** Move the secret from the job's `env` to the `env` of each step that reads it. `--fix` does not rewrite
+this finding. To ignore a finding, see [ignoring findings](../configuration.md#ignoring-findings).
+
+All fixtures for this rule: [examples](../rule-examples.md#job-level-secrets).
 
 ## `secrets-inherit`
 

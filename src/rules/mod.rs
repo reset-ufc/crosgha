@@ -275,6 +275,11 @@ const REGISTRY: &[(&Rule, Detect, Reads)] = &[
         Reads::Workflow,
     ),
     (
+        &permissions::JOB_LEVEL_SECRETS,
+        permissions::job_level_secrets,
+        Reads::Workflow,
+    ),
+    (
         &inherited_secrets::RULE,
         inherited_secrets::detect,
         Reads::Workflow,

@@ -1,10 +1,10 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use yaml_serde::{Mapping, Value};
 use yamlpath::Route;
 
 use super::common::{self, EXTERNAL_TRIGGERS};
-use super::{Finding, Rule, expression};
+use super::{Finding, Rule, expression, shell};
 use crate::policy::{Persona, Severity};
 use crate::workflow::Workflow;
 
@@ -42,7 +42,7 @@ pub const WORKFLOW_LEVEL: Rule = Rule {
 // (`toJSON(secrets)`, dynamic `secrets[...]`).
 pub const SECRETS_EXPOSURE: Rule = Rule {
     id: "secrets-exposure",
-    summary: "Secrets must not be exposed to every step or read in bulk.",
+    summary: "Secrets must not be exposed to every step, printed by a step, or read in bulk.",
     tag: "secrets-exposure",
     severity: Severity::Warning,
     persona: Persona::Regular,
@@ -50,6 +50,23 @@ pub const SECRETS_EXPOSURE: Rule = Rule {
     configurable: false,
     relational: false,
 };
+
+// OWASP asks for secrets at the step level, not the job level (line 203):
+// https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/GitHub_Actions_Security_Cheat_Sheet.md?plain=1#L203
+// It words this as a preference, so the rule sits in `auditor`, not in `regular` with secrets-exposure.
+pub const JOB_LEVEL_SECRETS: Rule = Rule {
+    id: "job-level-secrets",
+    summary: "A secret in a job's `env` reaches every step; pass it to the step that reads it.",
+    tag: "secrets-exposure",
+    severity: Severity::Note,
+    persona: Persona::Auditor,
+    equivalents: &[],
+    configurable: false,
+    relational: false,
+};
+
+/// `secrets.GITHUB_TOKEN`, lowercase. `readability` reports it in step values, so printing skips it.
+const TOKEN: &str = "github_token";
 
 // actionlint `credentials` and zizmor `hardcoded-container-credentials`, plus token formats
 // GitHub and AWS publish for secret scanning.
@@ -188,6 +205,46 @@ pub fn workflow_level(workflow: &Workflow) -> Result<Vec<Finding>, String> {
     Ok(findings)
 }
 
+/// Whether `text` has a `${{ }}` that reads a named secret, including `secrets.GITHUB_TOKEN`.
+fn reads_secret(text: &str) -> bool {
+    expression::expressions(text)
+        .iter()
+        .any(|expression| expression::reads_named_secret(expression))
+}
+
+/// Whether the body of a `${{ }}` reads the automatic token rather than another secret.
+fn reads_token(expression: &str) -> bool {
+    !expression::secret_references(&format!("${{{{ {expression} }}}}"), TOKEN).is_empty()
+}
+
+pub fn job_level_secrets(workflow: &Workflow) -> Result<Vec<Finding>, String> {
+    let mut findings = Vec::new();
+    for job in common::jobs(workflow) {
+        // One step of a job is the step that reads the secret, so there is nothing to narrow.
+        if common::steps(&job).len() < 2 {
+            continue;
+        }
+        let Some(env) = job.get("env").and_then(Value::as_mapping) else {
+            continue;
+        };
+        for (name, value) in env {
+            let (Some(name), Some(text)) = (name.as_str(), value.as_str()) else {
+                continue;
+            };
+            if reads_secret(text) {
+                findings.push(common::finding(
+                    workflow,
+                    &JOB_LEVEL_SECRETS,
+                    job.route.with_key("env").with_key(name.to_owned()),
+                    job.location(),
+                    "job-level env exposes a secret to every step of the job",
+                )?);
+            }
+        }
+    }
+    Ok(findings)
+}
+
 pub fn secrets_exposure(workflow: &Workflow) -> Result<Vec<Finding>, String> {
     let mut findings = Vec::new();
     if let Some(env) = workflow.value.get("env").and_then(Value::as_mapping) {
@@ -195,10 +252,7 @@ pub fn secrets_exposure(workflow: &Workflow) -> Result<Vec<Finding>, String> {
             let (Some(name), Some(text)) = (name.as_str(), value.as_str()) else {
                 continue;
             };
-            if expression::expressions(text)
-                .iter()
-                .any(|expression| expression::reads_named_secret(expression))
-            {
+            if reads_secret(text) {
                 findings.push(common::finding(
                     workflow,
                     &SECRETS_EXPOSURE,
@@ -237,6 +291,227 @@ pub fn secrets_exposure(workflow: &Workflow) -> Result<Vec<Finding>, String> {
             "workflow",
             "expression reads every secret or a secret chosen at runtime",
         )?);
+    }
+    findings.extend(printed_secrets(workflow)?);
+    Ok(findings)
+}
+
+/// The variables whose innermost `env` value is exactly one named secret for `step`: the step's
+/// value replaces the job's, which replaces the workflow's.
+/// https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsenv
+fn secret_variables<'a>(
+    workflow: &'a Workflow,
+    job: &common::Job<'a>,
+    step: &common::Step<'a>,
+) -> BTreeSet<&'a str> {
+    let mut values: BTreeMap<&'a str, &'a str> = BTreeMap::new();
+    for scope in [
+        workflow.value.get("env"),
+        job.get("env"),
+        step.value.get("env"),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let Some(env) = scope.as_mapping() else {
+            continue;
+        };
+        for (name, value) in env {
+            if let (Some(name), Some(text)) = (name.as_str(), value.as_str()) {
+                values.insert(name, text);
+            }
+        }
+    }
+    values
+        .into_iter()
+        .filter(|(_, text)| is_named_secret(text))
+        .map(|(name, _)| name)
+        .collect()
+}
+
+/// Whether `text` is exactly one `${{ }}` that reads a named secret other than the token.
+fn is_named_secret(text: &str) -> bool {
+    expression::single(text)
+        && expression::expressions(text)
+            .first()
+            .is_some_and(|expression| {
+                expression::reads_named_secret(expression) && !reads_token(expression)
+            })
+}
+
+/// The names in the `$NAME` and `${NAME}` references of `word`; `\$` is not one.
+fn variable_references(word: &str) -> Vec<&str> {
+    let bytes = word.as_bytes();
+    word.match_indices('$')
+        .filter(|(index, _)| *index == 0 || bytes[index - 1] != b'\\')
+        .map(|(index, _)| {
+            let after = &word[index + 1..];
+            match after.strip_prefix('{') {
+                Some(braced) => braced.split('}').next().unwrap_or_default(),
+                None => {
+                    let length = after
+                        .bytes()
+                        .take_while(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
+                        .count();
+                    &after[..length]
+                }
+            }
+        })
+        .collect()
+}
+
+/// Whether `word` is one single-quoted word of `script`, where the shell does not expand `$NAME`.
+fn single_quoted(script: &str, word: &str) -> bool {
+    let Some(start) = (word.as_ptr() as usize).checked_sub(script.as_ptr() as usize) else {
+        return false;
+    };
+    script
+        .get(..start)
+        .is_some_and(|before| before.ends_with('\''))
+        && script
+            .get(start + word.len()..)
+            .is_some_and(|after| after.starts_with('\''))
+}
+
+/// The operands of `echo` or `printf` (`args`) whose output reaches the log, or `None` when the
+/// output goes to a file or a variable: `printf -v` assigns, and a redirect of stdout to a file
+/// hides it. `2>` leaves stdout alone; `>&2` and `/dev/stderr` reach the log.
+fn logged_operands<'a>(args: &[&'a str], program: &str) -> Option<Vec<&'a str>> {
+    let mut operands = Vec::new();
+    for arg in shell::args(args, &shell::Spec::NONE) {
+        match arg {
+            shell::Arg::Operand(word) => operands.push(word),
+            shell::Arg::Short('v', _) if program == "printf" => return None,
+            _ => {}
+        }
+    }
+    let mut logged = true;
+    let mut printed = Vec::new();
+    let mut words = operands.into_iter();
+    while let Some(word) = words.next() {
+        let Some(at) = word.find(['<', '>']) else {
+            printed.push(word);
+            continue;
+        };
+        let (head, rest) = word.split_at(at);
+        let digits = !head.is_empty() && head.bytes().all(|byte| byte.is_ascii_digit());
+        if !digits && !head.is_empty() && head != "&" {
+            printed.push(head);
+        }
+        let operator_end = rest
+            .find(|character: char| !matches!(character, '<' | '>' | '&' | '|'))
+            .unwrap_or(rest.len());
+        let (operator, target) = rest.split_at(operator_end);
+        // A redirect may take its target from the next word.
+        let target = if target.is_empty() {
+            words.next().unwrap_or_default()
+        } else {
+            target
+        };
+        if digits && head != "1" {
+            continue;
+        }
+        logged = if operator.contains('<') {
+            logged
+        } else if operator.ends_with('&') {
+            match target {
+                "2" => true,
+                "1" => logged,
+                _ => false,
+            }
+        } else {
+            matches!(target, "/dev/stdout" | "/dev/stderr")
+        };
+    }
+    logged.then_some(printed)
+}
+
+/// The message for one operand of a printing command when it prints a secret. A `${{ }}` is
+/// expanded even in single quotes; a `$NAME` is not, so only an unquoted or double-quoted one counts.
+fn printed_secret(
+    script: &str,
+    word: &str,
+    secrets: &BTreeSet<&str>,
+    assigned: &BTreeSet<&str>,
+) -> Option<String> {
+    // Workflow commands: `::add-mask::` hides the value, and `deprecated-command` reports the rest.
+    if word.starts_with("::") {
+        return None;
+    }
+    let direct = expression::expressions(word)
+        .into_iter()
+        .any(|expression| expression::reads_named_secret(expression) && !reads_token(expression));
+    if direct {
+        return Some(
+            "run step prints a secret to the log; the runner masks only its exact value".to_owned(),
+        );
+    }
+    // The apostrophe check also skips `it's $T`, which is a missed case, not a false positive.
+    if word.contains('\'') || single_quoted(script, word) {
+        return None;
+    }
+    variable_references(word)
+        .into_iter()
+        .find(|name| secrets.contains(name) && !assigned.contains(name))
+        .map(|name| {
+            format!(
+                "run step prints `${name}`, which holds a secret, to the log; the runner masks only its exact value"
+            )
+        })
+}
+
+/// `echo` and `printf` that print a secret to the log, from a `run` script that uses POSIX
+/// shell syntax. Only the first printing line of a `run` is reported. Masking replaces a secret's
+/// exact value, and a transformed copy must be registered too, per GitHub's secure-use guide:
+/// https://docs.github.com/en/actions/reference/security/secure-use (`Audit how secrets are used`).
+/// Redirects and quotes follow Bash: https://www.gnu.org/software/bash/manual/html_node/Redirections.html
+/// and https://www.gnu.org/software/bash/manual/html_node/Single-Quotes.html.
+fn printed_secrets(workflow: &Workflow) -> Result<Vec<Finding>, String> {
+    let mut findings = Vec::new();
+    let mut seen = BTreeSet::new();
+    for job in common::jobs(workflow) {
+        for step in common::steps(&job) {
+            let Some(script) = step.run() else {
+                continue;
+            };
+            if !shell::runs_posix(workflow, &job, &step) {
+                continue;
+            }
+            let commands = shell::commands(script);
+            let assigned: BTreeSet<&str> = commands
+                .iter()
+                .flat_map(|command| command.words.iter().copied())
+                .filter(|word| shell::is_assignment(word))
+                .filter_map(|word| word.split_once('=').map(|(name, _)| name))
+                .collect();
+            let secrets = secret_variables(workflow, &job, &step);
+            let message = commands.iter().enumerate().find_map(|(index, command)| {
+                let piped_out = commands.get(index + 1).is_some_and(|next| next.piped);
+                if command.substituted || piped_out {
+                    return None;
+                }
+                let program = shell::program(&command.words)?;
+                if !matches!(program.name, "echo" | "printf") {
+                    return None;
+                }
+                logged_operands(program.args, program.name)?
+                    .into_iter()
+                    .find_map(|word| printed_secret(script, word, &secrets, &assigned))
+            });
+            let Some(message) = message else {
+                continue;
+            };
+            let route = step.key("run");
+            if seen.insert(format!("{route:?}")) {
+                findings.push(common::finding(
+                    workflow,
+                    &SECRETS_EXPOSURE,
+                    route,
+                    step.location.clone(),
+                    message,
+                )?);
+            }
+        }
     }
     Ok(findings)
 }

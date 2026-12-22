@@ -27,6 +27,7 @@ fixtures.
 | `workflow-level-permissions` | `excessive-permissions` | note | auditor | workflow |  | ghlint: `ExplicitJobPermissions` |  | [examples](rule-examples.md#workflow-level-permissions) |
 | `missing-permissions-block` | `missing-permissions-block` | warning | pedantic | workflow |  | ghlint: `MissingJobPermissions` |  | [examples](rule-examples.md#missing-permissions-block) |
 | `secrets-exposure` | `secrets-exposure` | warning | regular | workflow |  | zizmor: `overprovisioned-secrets` |  | [examples](rule-examples.md#secrets-exposure) |
+| `job-level-secrets` | `secrets-exposure` | note | auditor | workflow |  |  |  | [examples](rule-examples.md#job-level-secrets) |
 | `secrets-inherit` | `secrets-inherit` | note | pedantic | workflow |  | zizmor: `secrets-inherit` |  | [examples](rule-examples.md#secrets-inherit) |
 | `hardcoded-credentials` | `hardcoded-credentials` | error | regular | workflow | steps | zizmor: `hardcoded-container-credentials`; actionlint: `credentials` |  | [examples](rule-examples.md#hardcoded-credentials) |
 | `persist-credentials` | `persist-credentials` | warning | regular | workflow | steps | zizmor: `artipacked` |  | [examples](rule-examples.md#persist-credentials) |
