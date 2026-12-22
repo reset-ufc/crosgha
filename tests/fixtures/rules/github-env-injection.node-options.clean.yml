@@ -1,0 +1,12 @@
+name: NODE_OPTIONS in a step
+on: push
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - env:
+          NODE_OPTIONS: --require ./hook.js
+        run: node app.js
+      - run: echo "NODE_OPTIONS=--require ./hook.js" >> "$GITHUB_OUTPUT"

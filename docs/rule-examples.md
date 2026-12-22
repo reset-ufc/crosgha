@@ -1033,7 +1033,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/cache@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # expect: cache-poisoning
+      # The release restore, and `~/.cargo` holds `credentials.toml`.
+      - uses: actions/cache@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # expect: cache-poisoning, cache-poisoning
         with:
           path: ~/.cargo
           key: cargo
@@ -1329,6 +1330,7 @@ env:
   NOT_SECRET: ${{ 'secrets.NOPE' }}
   NOT_SECRET_2: ${{ env.my_secrets.value }}
   MODE: production
+  PARSED: ${{ fromJSON(secrets.CREDS).password }} # expect: secrets-exposure
 jobs:
   deploy:
     runs-on: ubuntu-24.04
@@ -1340,6 +1342,21 @@ jobs:
         run: ./deploy
       - env:
           TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+        run: ./deploy
+  parse:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - env:
+          PASSWORD: ${{ fromJSON(secrets.CREDS).password }} # expect: secrets-exposure
+          KEY: ${{ FROMJSON(secrets['CREDS_KEY']).key }} # expect: secrets-exposure
+          WHOLE: ${{ fromJSON(toJSON(secrets)).DEPLOY_TOKEN }} # expect: secrets-exposure
+        run: ./deploy
+      # A parsed input or literal, and a secret that is not parsed, are not this check.
+      - env:
+          INPUT: ${{ fromJSON(inputs.json).secrets }}
+          LITERAL: ${{ fromJSON('{"secrets.x":1}').x }}
+          PLAIN: ${{ secrets.CREDS }}
         run: ./deploy
 ```
 

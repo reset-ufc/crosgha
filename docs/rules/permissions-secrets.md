@@ -258,6 +258,13 @@ reported: a secret name inside a string literal (`${{ 'secrets.NOPE' }}`) or a l
 (`${{ env.my_secrets.value }}`). A job-level or step-level `env` that holds one named secret is not reported either;
 only the workflow level reaches every step.
 
+A `fromJSON` call that parses one named secret is reported in any string, in any casing and in property or index syntax:
+`fromJSON(secrets.NAME).key` or `fromJSON(secrets['NAME'])`. GitHub advises against structured data as a secret, because
+redaction "largely relies on finding an exact match for the specific secret value" ([secure-
+use](https://docs.github.com/en/actions/reference/security/secure-use)), so the parsed parts can reach a log unmasked.
+The workflow-level `env` entry that holds such a call is reported once, by the first check. `toJSON(secrets)` and
+dynamic `secrets[...]` keep their existing message.
+
 **Why it matters.** The check follows ghalint 005 (workflow-level secrets in `env`) and zizmor's
 `overprovisioned-secrets`
 ([`src/rules/permissions.rs`](https://github.com/reset-ufc/crosgha/blob/master/src/rules/permissions.rs)). An `env` entry
