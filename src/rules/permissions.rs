@@ -4,7 +4,7 @@ use yaml_serde::{Mapping, Value};
 use yamlpath::Route;
 
 use super::common::{self, EXTERNAL_TRIGGERS};
-use super::{Finding, Rule, expression, shell};
+use super::{Finding, Rule, expression, runner, shell, syntax_limits};
 use crate::policy::{Persona, Severity};
 use crate::workflow::Workflow;
 
@@ -34,6 +34,26 @@ pub const WORKFLOW_LEVEL: Rule = Rule {
     severity: Severity::Note,
     persona: Persona::Auditor,
     equivalents: &[("ghlint", "ExplicitJobPermissions")],
+    configurable: false,
+    relational: false,
+};
+
+// Docker's `container create` reference lists `--privileged` as a `bool` that gives extended
+// privileges, and its `run` reference says it gives access to all devices on the host:
+// https://github.com/docker/cli/blob/f48774a628a65f8694836d17831a51b97b740f74/docs/reference/commandline/create.md#L87
+// https://github.com/docker/cli/blob/f48774a628a65f8694836d17831a51b97b740f74/docs/reference/run.md#L746-L747
+// OWASP asks not to run steps in a `--privileged` container (line 68):
+// https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/CI_CD_Security_Cheat_Sheet.md?plain=1#L68
+// Docker-in-Docker needs `--privileged`, so the rule stays in `auditor`:
+// https://github.com/docker-library/docs/blob/10036889f039c7f58e510790e7ce614cc533f160/docker/README.md?plain=1#L114
+// The tag is the closest in the taxonomy: no tag covers container privileges.
+pub const PRIVILEGED: Rule = Rule {
+    id: "privileged-container",
+    summary: "Containers should not run with `--privileged` in `options`, which gives them every capability and host device.",
+    tag: "excessive-permissions",
+    severity: Severity::Warning,
+    persona: Persona::Auditor,
+    equivalents: &[],
     configurable: false,
     relational: false,
 };
@@ -499,6 +519,73 @@ fn printed_secrets(workflow: &Workflow) -> Result<Vec<Finding>, String> {
         }
     }
     Ok(findings)
+}
+
+/// Reports `--privileged` set to true in a container's or service's `options`. A self-hosted job is a
+/// warning, since a privileged container there can reach the machine that GitHub does not destroy
+/// after the job; a hosted job is a note, since its VM is ephemeral.
+pub fn privileged(workflow: &Workflow) -> Result<Vec<Finding>, String> {
+    let mut findings = Vec::new();
+    for job in common::jobs(workflow) {
+        for (route, options, _) in syntax_limits::option_strings(&job) {
+            let Some(words) = syntax_limits::option_words(options) else {
+                continue;
+            };
+            if privileged_value(&words) != Some(true) {
+                continue;
+            }
+            let severity = if runner::job_labels(&job).contains(&"self-hosted") {
+                Severity::Warning
+            } else {
+                Severity::Note
+            };
+            let mut finding = common::finding(
+                workflow,
+                &PRIVILEGED,
+                route,
+                job.location(),
+                "`options` sets `--privileged`, which gives the container every capability and host device",
+            )?;
+            finding.severity = severity;
+            findings.push(finding);
+        }
+    }
+    Ok(findings)
+}
+
+/// The value `--privileged` ends with, or `None` when the words do not settle it. pflag stores each
+/// occurrence over the one before, and reads `--privileged=<value>` with `strconv.ParseBool`:
+/// https://github.com/spf13/pflag/blob/a75183c4bdebb166416098454b53f6abe504960a/bool.go#L30-L37
+/// https://pkg.go.dev/strconv#ParseBool
+fn privileged_value(words: &[String]) -> Option<bool> {
+    let mut value = None;
+    for (index, word) in words.iter().enumerate() {
+        // pflag gives a non-boolean flag without `=` the next word, so `--name --privileged` names
+        // the container `--privileged`: https://github.com/spf13/pflag/blob/a75183c4bdebb166416098454b53f6abe504960a/flag.go#L1114
+        // ponytail: any other flag without `=` may take the word, so one after it is skipped; upgrade with the docker create flag table.
+        let takes_value = index > 0
+            && words[index - 1].starts_with('-')
+            && !words[index - 1].contains('=')
+            && words[index - 1] != "--privileged";
+        if takes_value {
+            continue;
+        }
+        if word == "--privileged" {
+            value = Some(true);
+        } else if let Some(setting) = word.strip_prefix("--privileged=") {
+            value = parse_bool(setting);
+        }
+    }
+    value
+}
+
+/// The spellings `strconv.ParseBool` accepts, which pflag uses for boolean flags.
+fn parse_bool(text: &str) -> Option<bool> {
+    match text {
+        "1" | "t" | "T" | "TRUE" | "true" | "True" => Some(true),
+        "0" | "f" | "F" | "FALSE" | "false" | "False" => Some(false),
+        _ => None,
+    }
 }
 
 pub fn hardcoded(workflow: &Workflow) -> Result<Vec<Finding>, String> {

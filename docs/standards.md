@@ -70,7 +70,7 @@ whatever it checks, and a scanner counts whatever its settings are. Rules that q
 
 | Control | Recommendation | crosgha |
 |---|---|---|
-| [line 68](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/CI_CD_Security_Cheat_Sheet.md?plain=1#L68) | Do not run steps in a `--privileged` container. | not checked: no rule reads container options |
+| [line 68](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/CI_CD_Security_Cheat_Sheet.md?plain=1#L68) | Do not run steps in a `--privileged` container. | [`privileged-container`](rule-examples.md#privileged-container) (`--privileged` in `options`; partly: no check of `docker run` in a script) |
 | [line 80](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/CI_CD_Security_Cheat_Sheet.md?plain=1#L80) | Never hardcode a secret. | [`hardcoded-credentials`](rule-examples.md#hardcoded-credentials) (token formats and container passwords) |
 | [line 112](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/CI_CD_Security_Cheat_Sheet.md?plain=1#L112) | Pin versions, check integrity, and enforce the lock file. | [`unpinned-package`](rule-examples.md#unpinned-package), [`unverified-remote-script`](rule-examples.md#unverified-remote-script) (no rule checks that installs use the lock file) |
 | [line 133](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/CI_CD_Security_Cheat_Sheet.md?plain=1#L133) | Sign code and artifacts, for example with Sigstore. | not checked: no rule checks signing or attestation |

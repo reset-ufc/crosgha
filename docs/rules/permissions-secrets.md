@@ -1,8 +1,9 @@
 # Permissions and secrets
 
-These nine rules limit what a workflow can do with the `GITHUB_TOKEN` it is given and with the secrets it can read. Four
-of them read `permissions`, two read `env` and the expressions that reach `secrets`, one reads `secrets` on reusable
-workflow calls, and two read the steps and containers that hand credentials to something else.
+These ten rules limit what a workflow can do with the `GITHUB_TOKEN` it is given and with the secrets it can read.
+Four of them read `permissions`, two read `env` and the expressions that reach `secrets`, one reads `secrets` on
+reusable workflow calls, two read the steps and containers that hand credentials to something else, and one reads the
+`options` of a container for `--privileged`.
 
 ## `excessive-permissions`
 
@@ -176,6 +177,76 @@ jobs:
 **How to fix.** Declare `permissions` on every job and leave the workflow-level block empty. `--fix` does not rewrite this finding, because the scopes a job needs are a project decision. To ignore a finding, see [ignoring findings](../configuration.md#ignoring-findings).
 
 All fixtures for this rule: [examples](../rule-examples.md#workflow-level-permissions).
+
+## `privileged-container`
+
+Containers should not run with `--privileged` in `options`, which gives them every capability and host device.
+
+| Severity | Persona | Scope | Fix | Equivalent in |
+|---|---|---|---|---|
+| warning (note on a hosted runner) | auditor | workflow | none | none |
+
+**What it reports.** `--privileged` set to true in `jobs.<id>.container.options` and in `jobs.<id>.services.<id>.options`.
+The bare flag counts, and so does `--privileged=` with a value that `strconv.ParseBool` reads as true: `1`, `t`, `T`,
+`TRUE`, `true`, or `True`. When the flag appears twice, the last occurrence decides. The finding sits on the `options`
+line. `--privileged=false` and the other options are not reported.
+
+The words of the options are split the way the runner splits them: spaces and tabs separate them, and double quotes
+group text and are removed. So `--label "x --privileged"` is one word and is not reported. A value that has a backslash
+or `""` is skipped, because those need .NET's escape rules. Only the text before the first `${{` is read: a word that
+runs into an expression is not read, and a `--privileged` that comes before an expression is reported. An expression
+after the flag could still set `--privileged=false`, and that is not checked. A `--privileged` right after another flag
+without `=` is not reported, because that flag may take it as its value, as in `--name --privileged`. That is a missed
+case when the other flag is a boolean such as `--init`.
+
+Only `options` is read. `docker run --privileged` inside a `run:` script, `--cap-add`, and a mounted Docker socket are
+not checked.
+
+The severity depends on the runner. A job whose `runs-on` has the `self-hosted` label is a warning. Any other job is a
+note.
+
+**Why it matters.** Docker's reference says `--privileged` gives the container extended privileges, and that Docker
+then [enables access to all devices on the host](https://github.com/docker/cli/blob/f48774a628a65f8694836d17831a51b97b740f74/docs/reference/run.md#L746-L747).
+OWASP asks not to run steps in a `--privileged` container
+([CI/CD cheat sheet, line 68](https://github.com/OWASP/CheatSheetSeries/blob/a35ce33e406f6e7fe9053ea95c9de56b2a7fbdbe/cheatsheets/CI_CD_Security_Cheat_Sheet.md?plain=1#L68)).
+GitHub describes hosted runners as ephemeral, clean, isolated virtual machines, with no way to persistently compromise
+them. It says self-hosted runners can be [persistently compromised](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners)
+by untrusted code. That is why the self-hosted case is a warning.
+
+The rule stays in `auditor` because Docker-in-Docker needs `--privileged`:
+[docker-library's `docker` page](https://github.com/docker-library/docs/blob/10036889f039c7f58e510790e7ce614cc533f160/docker/README.md?plain=1#L114)
+says so. A `docker:dind` service is the most likely false positive.
+
+**Example.**
+
+```yaml
+name: Privileged
+on: [push]
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    container:
+      image: alpine:3
+      options: --privileged
+    steps:
+      - run: make test
+```
+
+```text
+note[privileged-container]: `options` sets `--privileged`, which gives the container every capability and host device
+  --> .github/workflows/example.yml:10:7
+   |
+10 |       options: --privileged
+   |       ^^^^^^^ job `test`
+   |
+   = help: Containers should not run with `--privileged` in `options`, which gives them every capability and host device.
+   = note: taxonomy tag `excessive-permissions`
+```
+
+**How to fix.** Remove `--privileged` from `options`. If a container really needs it, such as a Docker-in-Docker
+service, keep the flag and accept the finding in `auditor`.
 
 ## `missing-permissions-block`
 

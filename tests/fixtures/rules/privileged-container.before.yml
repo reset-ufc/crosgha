@@ -1,0 +1,61 @@
+name: Privileged containers
+on: push
+permissions: {}
+jobs:
+  job-container:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --privileged # expect: privileged-container
+    steps:
+      - run: echo job
+  job-container-true:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --privileged=true # expect: privileged-container
+    steps:
+      - run: echo true
+  service:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    services:
+      dind:
+        image: docker:dind
+        options: --privileged # expect: privileged-container
+    steps:
+      - run: echo service
+  among-others:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --cpus 1 --privileged --memory 1g # expect: privileged-container
+    steps:
+      - run: echo others
+  last-wins-true:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --privileged=false --privileged # expect: privileged-container
+    steps:
+      - run: echo last
+  self-hosted:
+    runs-on: [self-hosted, linux]
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --privileged # expect: privileged-container
+    steps:
+      - run: echo self-hosted
+  expression-after:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: alpine:3
+      options: --privileged ${{ matrix.extra }} # expect: privileged-container
+    steps:
+      - run: echo after

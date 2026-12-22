@@ -45,6 +45,10 @@ GitHub's pages: [actions/reference/workflows-and-actions/workflow-syntax](https:
 | Keep a job summary step at or below 1 MiB. | "each step is restricted to a maximum size of 1MiB" ([workflow-commands.md:935](https://github.com/github/docs/blob/3307f9dad9f9392d39c84fdb612f0c4046bbcc41/content/actions/reference/workflows-and-actions/workflow-commands.md#L935)) | not checked |
 | Write an artifact digest as the full lowercase hex for its algorithm. | "`HEX` must be the full lowercase digest for the algorithm" ([workflow-commands.md:974](https://github.com/github/docs/blob/3307f9dad9f9392d39c84fdb612f0c4046bbcc41/content/actions/reference/workflows-and-actions/workflow-commands.md#L974)) | not checked |
 
+GitHub's pages do not say anything about `--privileged` in `options`, so no row above covers it. The
+[`privileged-container`](rule-examples.md#privileged-container) rule follows OWASP's advice and GitHub's self-hosted runner
+statements instead, as [standards.md](standards.md) records.
+
 ## Permissions and `GITHUB_TOKEN`
 
 GitHub states the default the token gets and the key that narrows it.
