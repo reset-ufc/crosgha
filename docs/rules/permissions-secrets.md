@@ -790,7 +790,7 @@ The steps and the scopes they need, in the mode that uses OIDC:
 
 | Action | Needs | Mode that uses OIDC |
 |---|---|---|
-| `aws-actions/configure-aws-credentials` | `id-token` | `role-to-assume`, with no `aws-access-key-id`, `web-identity-token-file`, `role-chaining`, `use-existing-credentials`, or `force-skip-oidc` |
+| `aws-actions/configure-aws-credentials` | `id-token` | `role-to-assume`, with no `aws-access-key-id`, `web-identity-token-file`, `role-chaining`, `use-existing-credentials`, or `force-skip-oidc`; on a GitHub-hosted runner; no `env` of the workflow, job, or step sets `AWS_ACCESS_KEY_ID`, `AWS_WEB_IDENTITY_TOKEN_FILE`, `WEB_IDENTITY_TOKEN_FILE`, `ROLE_CHAINING`, or `USE_EXISTING_CREDENTIALS`; no earlier step of the job uses the action or runs a script that names `AWS_ACCESS_KEY_ID` |
 | `google-github-actions/auth` | `id-token` | `workload_identity_provider`, with no `credentials_json` |
 | `azure/login` | `id-token` | `client-id`, with no `creds` and no `auth-type` |
 | `pypa/gh-action-pypi-publish` | `id-token` | no `user` and no `password` (trusted publishing) |
@@ -798,8 +798,10 @@ The steps and the scopes they need, in the mode that uses OIDC:
 | `actions/deploy-pages` | `id-token` | every use |
 | `actions/attest`, `actions/attest-build-provenance`, `actions/attest-sbom` | `id-token` and `attestations` | every use |
 
-A `${{ }}` in an input that would switch the mode, such as `role-chaining`, leaves the step out, because the file does
-not decide the mode. Reusable workflow calls are not reported: the file does not show whether the called workflow asks
+The AWS login has more conditions. Without an OIDC token, the action falls back to the credentials of the environment,
+which a self-hosted runner with an AWS role provides. So the step counts only when `runs-on` names GitHub-hosted labels
+only, and no variable or earlier step sets credentials. An expression in `runs-on` or in an input that would switch the
+mode, such as `role-chaining`, leaves the step out, because the file does not decide the mode. Reusable workflow calls are not reported: the file does not show whether the called workflow asks
 for a token.
 
 **Why it matters.** GitHub's docs say the job or workflow must grant `id-token: write` before it can request an OIDC
@@ -861,7 +863,8 @@ A cloud login should use OIDC instead of a long-lived key stored in `secrets`.
 **What it reports.** A step of `aws-actions/configure-aws-credentials` whose `aws-access-key-id` or
 `aws-secret-access-key` reads a named secret, a step of `google-github-actions/auth` whose `credentials_json` does, or a
 step of `azure/login` whose `creds` does. One finding is reported per step, on the first such input. A key read from
-`vars` is not reported.
+`vars` is not reported. An AWS login that also sets `aws-session-token` is not reported, because its credentials are
+temporary.
 
 **Why it matters.** GitHub recommends OpenID Connect to create short-lived, well-scoped access tokens for workflow runs
 instead of stored credentials. The rule stays in `pedantic`, because GitHub words this as a recommendation.

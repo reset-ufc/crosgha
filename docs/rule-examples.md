@@ -2315,6 +2315,78 @@ jobs:
     uses: ./.github/workflows/deploy.yml
     permissions:
       contents: read
+  aws-self-hosted-runner:
+    runs-on: self-hosted
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-custom-label:
+    runs-on: [self-hosted, linux]
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-runner-expression:
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-job-env-token-file:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      AWS_WEB_IDENTITY_TOKEN_FILE: /tmp/token
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-step-env-role-chaining:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        env:
+          ROLE_CHAINING: "true"
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-earlier-run-sets-key:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - run: echo "AWS_ACCESS_KEY_ID=${{ secrets.AWS_ACCESS_KEY_ID }}" >> "$GITHUB_ENV"
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-second-step-of-job:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6 # expect: oidc-missing-permission
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
 ```
 
 **Compliant**
@@ -2551,6 +2623,78 @@ jobs:
     uses: ./.github/workflows/deploy.yml
     permissions:
       contents: read
+  aws-self-hosted-runner:
+    runs-on: self-hosted
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-custom-label:
+    runs-on: [self-hosted, linux]
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-runner-expression:
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-job-env-token-file:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      AWS_WEB_IDENTITY_TOKEN_FILE: /tmp/token
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-step-env-role-chaining:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        env:
+          ROLE_CHAINING: "true"
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-earlier-run-sets-key:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - run: echo "AWS_ACCESS_KEY_ID=${{ secrets.AWS_ACCESS_KEY_ID }}" >> "$GITHUB_ENV"
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-second-step-of-job:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
 ```
 
 ## `long-lived-cloud-keys`
@@ -2627,6 +2771,17 @@ jobs:
       - uses: google-github-actions/auth@v3
         with:
           workload_identity_provider: projects/1/locations/global/workloadIdentityPools/p/providers/g
+  aws-session-token:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-access-key-id: ${{ secrets.AWS_TEMP_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_TEMP_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_TEMP_SESSION_TOKEN }}
+          aws-region: us-east-1
 ```
 
 **Compliant**
@@ -2705,6 +2860,17 @@ jobs:
       - uses: google-github-actions/auth@v3
         with:
           workload_identity_provider: projects/1/locations/global/workloadIdentityPools/p/providers/g
+  aws-session-token:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-access-key-id: ${{ secrets.AWS_TEMP_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_TEMP_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_TEMP_SESSION_TOKEN }}
+          aws-region: us-east-1
 ```
 
 ## `secrets-exposure`

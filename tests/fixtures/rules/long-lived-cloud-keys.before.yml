@@ -63,3 +63,14 @@ jobs:
       - uses: google-github-actions/auth@v3
         with:
           workload_identity_provider: projects/1/locations/global/workloadIdentityPools/p/providers/g
+  aws-session-token:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-access-key-id: ${{ secrets.AWS_TEMP_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_TEMP_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_TEMP_SESSION_TOKEN }}
+          aws-region: us-east-1
