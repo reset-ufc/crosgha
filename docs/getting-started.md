@@ -388,7 +388,7 @@ Its arguments, blocking behavior, and removal are in [Usage](usage.md#pre-push-h
 
 ## Where next
 
-- What each of the 57 rules checks, and its equivalent in another tool: [Rules](rules.md).
+- What each of the 59 rules checks, and its equivalent in another tool: [Rules](rules.md).
 - Personas, `crosgha.yml` and `zizmor.yml`, ignoring a finding, severity remaps: [Configuration](configuration.md).
 - Which paths and actions are scanned, remote repositories, migrating from another tool: [Usage](usage.md).
 - What a fix proves before it is written: [Fixes](fixes.md) and [How crosgha works](how-it-works.md#how-a-fix-is-accepted).

@@ -30,6 +30,8 @@ fixtures.
 | `workflow-level-permissions` | `excessive-permissions` | note | auditor | workflow |  | ghlint: `ExplicitJobPermissions` |  | [examples](rule-examples.md#workflow-level-permissions) |
 | `privileged-container` | `excessive-permissions` | warning | auditor | workflow |  |  |  | [examples](rule-examples.md#privileged-container) |
 | `missing-permissions-block` | `missing-permissions-block` | warning | pedantic | workflow |  | ghlint: `MissingJobPermissions` |  | [examples](rule-examples.md#missing-permissions-block) |
+| `oidc-missing-permission` | `oidc-misconfig` | warning | regular | workflow |  |  |  | [examples](rule-examples.md#oidc-missing-permission) |
+| `long-lived-cloud-keys` | `oidc-misconfig` | note | pedantic | workflow |  |  |  | [examples](rule-examples.md#long-lived-cloud-keys) |
 | `secrets-exposure` | `secrets-exposure` | warning | regular | workflow |  | zizmor: `overprovisioned-secrets` |  | [examples](rule-examples.md#secrets-exposure) |
 | `job-level-secrets` | `secrets-exposure` | note | auditor | workflow |  |  |  | [examples](rule-examples.md#job-level-secrets) |
 | `secrets-inherit` | `secrets-inherit` | note | pedantic | workflow |  | zizmor: `secrets-inherit` |  | [examples](rule-examples.md#secrets-inherit) |
