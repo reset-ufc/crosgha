@@ -99,6 +99,12 @@ to append or write; the heredoc, `{ }`, `( )`, loop body, or Python block the wr
 compare in lower case, and `${{ github.env }}` and `${{ github.path }}` are read as the same files. Reading the path
 writes nothing, and `GITHUB_OUTPUT` is not covered.
 
+A write that sets `NODE_OPTIONS` through `GITHUB_ENV` is reported in any run, whatever the trigger. GitHub says "Due to
+security restrictions, `GITHUB_ENV` cannot be used to set the `NODE_OPTIONS` environment variable" ([workflow
+commands](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands)), so the runner refuses
+the value and later steps do not get it. Only the `echo`, `printf`, heredoc, and PowerShell string forms that spell the
+name at the start of a word are read. `NODE_OPTIONS` in a step or job `env` is allowed and not reported.
+
 **Why it matters.** An environment file write sets a variable or a `PATH` entry for every later step, so a
 pull request title that reaches it changes what the privileged job runs. GitHub describes the write in its
 [workflow commands reference](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#setting-an-environment-variable).
@@ -542,15 +548,36 @@ Caches must not be writable from low-trust triggers or restored into release bui
 |---|---|---|---|---|
 | warning | regular | workflow | none | zizmor: `cache-poisoning` |
 
-**What it reports.** Four situations. On a trigger outside the trusted set (`push`, `workflow_dispatch`,
-`repository_dispatch`, `delete`, `registry_package`, `page_build`, `schedule`, `pull_request`, `workflow_call`), a
-`cache-mode: write` or `write-only` on the workflow or on a job. When an outsider can start the run, a job that calls a
-reusable workflow without `cache-mode` while the workflow sets none, because the called workflow may ask for writes. On
-`pull_request_target` or `workflow_run`, a cache saved after the step that checked out the pull request's head: the save
-lands in the base branch's cache scope, and the setup actions save in a post step at the end of the job, with
-`setup-node` from v5 counted as caching unless `package-manager-cache: false` is set, because it caches when
-`package.json`, which crosgha does not read, has a `packageManager` field. In a release build (the `release` trigger, or `push` with `tags`), any step that uses a cache at all.
-`actions/cache/save` counts only when it runs after the checkout, and `actions/cache/restore` never saves.
+**What it reports.** Four situations, and a fifth below. On a trigger outside the trusted set (`push`,
+`workflow_dispatch`, `repository_dispatch`, `delete`, `registry_package`, `page_build`, `schedule`, `pull_request`,
+`workflow_call`), a `cache-mode: write` or `write-only` on the workflow or on a job. When an outsider can start the run,
+a job that calls a reusable workflow without `cache-mode` while the workflow sets none, because the called workflow may
+ask for writes. On `pull_request_target` or `workflow_run`, a cache saved after the step that checked out the pull
+request's head: the save lands in the base branch's cache scope, and the setup actions save in a post step at the end of
+the job, with `setup-node` from v5 counted as caching unless `package-manager-cache: false` is set, because it caches
+when `package.json`, which crosgha does not read, has a `packageManager` field. In a release build (the `release`
+trigger, or `push` with `tags`), any step that uses a cache at all. `actions/cache/save` counts only when it runs after
+the checkout, and `actions/cache/restore` never saves.
+
+The fifth: an `actions/cache` or `actions/cache/save` step whose `path` covers a tool's login file. The files are:
+
+- `~/.docker/config.json` ([Docker][docker-login])
+- `~/.npmrc` ([npm][npmrc])
+- `~/.pypirc` ([PyPI][pypirc])
+- `~/.cargo/credentials.toml` and `~/.cargo/credentials` ([Cargo][cargo-home])
+- `~/.git-credentials` and `~/.config/git/credentials` ([git][git-credential-store])
+
+An exact file, or a directory above it, counts: `~/.cargo` does and `~/.cargo/registry` does not. `!` lines apply in
+order, as `@actions/glob` applies them, and a glob pattern is not expanded. crosgha does not check that the file exists.
+GitHub recommends that the cache path hold no "access tokens or login credentials", since anyone with read access can
+read the cache ([dependency
+caching](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching)).
+
+[docker-login]: https://github.com/docker/cli/blob/f48774a628a65f8694836d17831a51b97b740f74/docs/reference/commandline/docker.md
+[npmrc]: https://github.com/npm/cli/blob/7acc37758c66bd6c7fb04d80e21b61c2e886a71a/docs/lib/content/configuring-npm/npmrc.md
+[pypirc]: https://github.com/pypa/packaging.python.org/blob/f4cfd2a4dabecadc445504a37c2a9c40b619be7a/source/specifications/pypirc.rst
+[cargo-home]: https://github.com/rust-lang/cargo/blob/05ed604f24df8f0c1965e94fb53dc3522869612b/doc/book/src/guide/cargo-home.md
+[git-credential-store]: https://github.com/git/git/blob/dec13ab65fd1479d0d70a320aeac692fd289dcf2/Documentation/git-credential-store.adoc
 
 **Why it matters.** A cache the attacker's run writes is restored by later trusted runs, so build output, dependency
 archives, or `PATH` entries come from code the attacker chose. GitHub documents the

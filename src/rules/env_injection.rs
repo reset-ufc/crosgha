@@ -4,7 +4,7 @@
 use yaml_serde::Value;
 
 use super::common::{self, PRIVILEGED_TRIGGERS};
-use super::{Finding, Rule, expression};
+use super::{Finding, Rule, expression, shell};
 use crate::policy::{Persona, Severity};
 use crate::workflow::Workflow;
 
@@ -29,20 +29,30 @@ pub fn detect(workflow: &Workflow) -> Result<Vec<Finding>, String> {
         for step in common::steps(&job) {
             let Some(script) = step.run() else { continue };
             let tainted = tainted_variables(workflow, &job, &step);
-            let unsafe_write = env_file_writes(script).iter().any(|written| {
+            let writes = env_file_writes(script);
+            let unsafe_write = writes.iter().any(|written| {
                 privileged
                     || !expression::untrusted_in_text(written).is_empty()
                     || tainted.iter().any(|name| reads_variable(written, name))
             });
-            if unsafe_write {
-                findings.push(common::finding(
-                    workflow,
-                    &RULE,
-                    step.key("run"),
-                    step.location.clone(),
-                    "writes GITHUB_ENV or GITHUB_PATH from an untrusted context",
-                )?);
-            }
+            let node_options = writes.iter().any(|written| sets_node_options(written));
+            let message = match (unsafe_write, node_options) {
+                (true, true) => {
+                    "writes GITHUB_ENV or GITHUB_PATH from an untrusted context, and NODE_OPTIONS through GITHUB_ENV, which the runner refuses"
+                }
+                (true, false) => "writes GITHUB_ENV or GITHUB_PATH from an untrusted context",
+                (false, true) => {
+                    "writes NODE_OPTIONS to GITHUB_ENV, which the runner refuses, so later steps do not get it"
+                }
+                (false, false) => continue,
+            };
+            findings.push(common::finding(
+                workflow,
+                &RULE,
+                step.key("run"),
+                step.location.clone(),
+                message,
+            )?);
         }
     }
     Ok(findings)
@@ -166,6 +176,26 @@ fn python_opens_for_writing(before: &str, after: &str) -> bool {
             || after.strip_prefix(".open(").is_some_and(writing_mode)
             || after.starts_with(".write_text("))
 }
+
+/// Whether the write sets `NODE_OPTIONS` in `GITHUB_ENV`: a word that starts with the assignment in a
+/// command the write runs (`echo`, `printf`, or a PowerShell string), or a heredoc body line.
+fn sets_node_options(written: &str) -> bool {
+    let lowered = written.to_ascii_lowercase();
+    if !(lowered.contains("github_env") || lowered.contains("github.env")) {
+        return false;
+    }
+    let assigns = |text: &str| {
+        text.as_bytes()
+            .get(..NODE_OPTIONS_ASSIGNMENT.len())
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(NODE_OPTIONS_ASSIGNMENT))
+    };
+    shell::commands(written)
+        .iter()
+        .any(|command| command.words.iter().any(|word| assigns(word)))
+        || written.lines().any(|line| assigns(line.trim_start()))
+}
+
+const NODE_OPTIONS_ASSIGNMENT: &[u8] = b"NODE_OPTIONS=";
 
 /// Whether `text` expands the environment variable `name` (lowercase) in shell (`$name`,
 /// `${name}`), PowerShell (`$env:name`), cmd (`%name%`), or Python (`os.environ["name"]`).

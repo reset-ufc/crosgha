@@ -265,6 +265,7 @@ pub fn schema(workflow: &Workflow) -> Result<Vec<Finding>, String> {
             }
         }
         problems.extend(undefined_references(&job));
+        problems.extend(local_action_before_checkout(&job));
         if job.get("runs-on").is_none() && job.get("uses").is_none() {
             problems.push((
                 job.route.clone(),
@@ -556,6 +557,70 @@ fn refused_needs(jobs: &[common::Job<'_>]) -> Vec<(Route<'static>, String, Strin
     }
     problems
 }
+
+/// `uses: ./path` steps that run before any step puts the repository on disk. GitHub: "You must
+/// check out your repository before using the action"
+/// (https://github.com/github/docs/blob/44f009da482ef1470b37ffea456821014d892a1f/content/actions/reference/workflows-and-actions/workflow-syntax.md#L786).
+/// A container job is skipped, since its image may hold the repository.
+fn local_action_before_checkout(job: &common::Job<'_>) -> Vec<(Route<'static>, String, String)> {
+    if job.get("container").is_some() {
+        return Vec::new();
+    }
+    let steps = common::steps(job);
+    let mut problems = Vec::new();
+    for (index, step) in steps.iter().enumerate() {
+        let Some(uses) = step.uses() else { continue };
+        if uses.starts_with("./")
+            && !uses.contains("${{")
+            && !steps[..index].iter().any(puts_repository)
+        {
+            problems.push((
+                step.key("uses"),
+                job.location(),
+                format!("local action `{uses}` runs before any step puts the repository on disk"),
+            ));
+        }
+    }
+    problems
+}
+
+/// Whether `step` may put the repository on disk: any action, since a checkout, a download, a
+/// cache restore, or a composite action may do so, or a `run` that clones, initializes, or fetches
+/// with `git`, clones with `gh repo clone`, or downloads with a file fetcher. Each command's
+/// documentation: git-clone, git-init, and git-fetch in
+/// https://github.com/git/git/tree/dec13ab65fd1479d0d70a320aeac692fd289dcf2/Documentation;
+/// `gh repo clone` in https://github.com/cli/cli/blob/6fa5b58fbc9b54cb7fd57e63ad6315864467598b/pkg/cmd/repo/clone/clone.go;
+/// curl in https://github.com/curl/curl/blob/9fd1c2a1a6467cd0cf91d671bf1c1d91b747b004/docs/MANUAL.md;
+/// wget in https://github.com/mirror/wget/blob/8775506f632f14404e4755dbae679dea07abf12a/doc/wget.texi;
+/// `Invoke-WebRequest` and `Invoke-RestMethod`, with their aliases `iwr` and `irm`, in
+/// https://github.com/MicrosoftDocs/PowerShell-Docs/tree/7fc681d1cd5cfb1a3129621e5be5d53fcee80f66/reference/7.4/Microsoft.PowerShell.Utility.
+fn puts_repository(step: &common::Step) -> bool {
+    if step.uses().is_some() {
+        return true;
+    }
+    let Some(script) = step.run() else {
+        return false;
+    };
+    shell::commands(script).iter().any(|command| {
+        shell::program(&command.words).is_some_and(|program| {
+            shell::git_subcommand(&program)
+                .is_some_and(|(subcommand, _)| matches!(subcommand, "clone" | "init" | "fetch"))
+                || (program.name == "gh" && program.args.starts_with(&["repo", "clone"]))
+                || DOWNLOADERS
+                    .iter()
+                    .any(|name| program.name.eq_ignore_ascii_case(name))
+        })
+    })
+}
+
+const DOWNLOADERS: &[&str] = &[
+    "curl",
+    "wget",
+    "Invoke-WebRequest",
+    "iwr",
+    "Invoke-RestMethod",
+    "irm",
+];
 
 /// `matrix.<key>` and `steps.<id>` references in a job that name no key of its matrix and no step
 /// `id`. A matrix built from an expression is skipped, since its keys are known only at run time.

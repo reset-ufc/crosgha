@@ -41,6 +41,13 @@ outside composite, docker, node12, node16, node20, and node24, or the key that r
 for composite, `runs.image` for docker, `runs.main` for the node runtimes); a composite step with neither or both of
 `uses` and `run`; a key that a composite `run` or `uses` step cannot set; and a composite `run` step without `shell`.
 
+In a job, a `uses: ./path` step that runs before any step that may put the repository on disk, since GitHub says "You
+must check out your repository before using the action" ([workflow
+syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax)). Any earlier `uses` step
+counts, since a checkout, a download, or a composite action may fetch it. So do `run` steps that run `git clone`, `git
+init`, `git fetch`, `gh repo clone`, `curl`, `wget`, `Invoke-WebRequest`, or `Invoke-RestMethod`. A job with a
+`container` is not checked, and neither is a path with `${{ }}`.
+
 **Reusable workflow calls.** A job whose `uses` is `./path` in the same repository is checked against the called file
 when the scan has it and it parses. A path below `.github/workflows` is reported as a subdirectory. A called file whose
 `on` lacks `workflow_call` is reported. A key of `with` that the called file does not declare as an input is reported,

@@ -190,19 +190,23 @@ pub fn workflow_level(workflow: &Workflow) -> Result<Vec<Finding>, String> {
 
 pub fn secrets_exposure(workflow: &Workflow) -> Result<Vec<Finding>, String> {
     let mut findings = Vec::new();
+    // Workflow-level `env` values that read a secret are reported once, here, whatever the read.
+    let mut env_routes = BTreeSet::new();
     if let Some(env) = workflow.value.get("env").and_then(Value::as_mapping) {
         for (name, value) in env {
             let (Some(name), Some(text)) = (name.as_str(), value.as_str()) else {
                 continue;
             };
+            let route = Route::default().with_key("env").with_key(name.to_owned());
             if expression::expressions(text)
                 .iter()
                 .any(|expression| expression::reads_named_secret(expression))
             {
+                env_routes.insert(format!("{route:?}"));
                 findings.push(common::finding(
                     workflow,
                     &SECRETS_EXPOSURE,
-                    Route::default().with_key("env").with_key(name.to_owned()),
+                    route,
                     "workflow",
                     "workflow-level env exposes a secret to every step",
                 )?);
@@ -211,9 +215,13 @@ pub fn secrets_exposure(workflow: &Workflow) -> Result<Vec<Finding>, String> {
     }
 
     let mut seen = BTreeSet::new();
-    let mut flagged = Vec::new();
+    let mut flagged: Vec<(Route<'static>, &str)> = Vec::new();
     common::strings(&workflow.value, &Route::default(), &mut |route, text| {
-        let broad = expression::expressions(text).into_iter().any(|expression| {
+        if env_routes.contains(&format!("{route:?}")) {
+            return;
+        }
+        let expressions = expression::expressions(text);
+        let broad = expressions.iter().any(|expression| {
             let compact: String = expression
                 .chars()
                 .filter(|character| !character.is_whitespace())
@@ -225,17 +233,27 @@ pub fn secrets_exposure(workflow: &Workflow) -> Result<Vec<Finding>, String> {
                     .skip(1)
                     .any(|index| !index.starts_with(['\'', '"']))
         });
-        if broad && seen.insert(format!("{route:?}")) {
-            flagged.push(route.clone());
+        let parsed = expressions
+            .iter()
+            .any(|expression| expression::parses_named_secret(expression));
+        let message = if broad {
+            "expression reads every secret or a secret chosen at runtime"
+        } else if parsed {
+            "`fromJSON` parses a named secret, and the parsed parts are not masked in logs"
+        } else {
+            return;
+        };
+        if seen.insert(format!("{route:?}")) {
+            flagged.push((route.clone(), message));
         }
     });
-    for route in flagged {
+    for (route, message) in flagged {
         findings.push(common::finding(
             workflow,
             &SECRETS_EXPOSURE,
             route,
             "workflow",
-            "expression reads every secret or a secret chosen at runtime",
+            message,
         )?);
     }
     Ok(findings)
