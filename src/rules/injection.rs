@@ -187,7 +187,7 @@ pub const WORKFLOW_INPUT_INJECTION: Rule = Rule {
 /// whether every declaration of it is `type: string`. A `workflow_dispatch` input with no `type` is a
 /// string, as GitHub's parser defaults it
 /// (https://github.com/actions/languageservices/blob/4043eda158e16579cc5fb1b0b07a4bce2a76f0b5/workflow-parser/src/model/converter/workflow-dispatch.ts#L46).
-/// A `workflow_call` input needs a `type`, so one without it is left to schema checks.
+/// A `workflow_call` input needs a `type`, and GitHub refuses the workflow without it.
 fn string_inputs(workflow: &Workflow) -> BTreeMap<String, bool> {
     let mut inputs: BTreeMap<String, bool> = BTreeMap::new();
     for trigger in common::triggers(workflow) {
