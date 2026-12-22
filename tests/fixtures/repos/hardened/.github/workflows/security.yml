@@ -67,6 +67,7 @@ jobs:
       - run: zizmor --format plain .
       - run: actionlint
       - run: crosgha .github/workflows
+      - run: ${{ steps.download.outputs.actionlint }} -color
   super-linter:
     permissions:
       contents: read

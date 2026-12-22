@@ -462,7 +462,10 @@ const ONLINE: &[(&Rule, OnlineDetect, Reads)] = &[
 const OFFLINE: &[(&Rule, Detect, Reads)] =
     &[(&online::ARCHIVED, online::archived_offline, Reads::Steps)];
 
-const REPOSITORY: &[(&Rule, RepositoryDetect)] = &[(&repository::COOLDOWN, repository::cooldown)];
+const REPOSITORY: &[(&Rule, RepositoryDetect)] = &[
+    (&repository::COOLDOWN, repository::cooldown),
+    (&repository::UNLOCKED, repository::unlocked),
+];
 
 /// Checks that state github.com facts (retired hosted-runner images, service shutdowns, the
 /// runner's Node.js) and are skipped for another `--gh-hostname`. `removed-feature` keeps its
@@ -611,6 +614,11 @@ pub fn detect_repository(
             runs,
             settings.ignores,
         )?);
+    }
+    if let Some(github) = &settings.github
+        && enabled(&online::IMPOSTOR, settings)
+    {
+        found.extend(online::impostor_lockfile(tree, github)?);
     }
     Ok(finish_located(found, settings))
 }
