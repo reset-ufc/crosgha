@@ -418,7 +418,7 @@ fn scan_remote(
     });
     errors.extend(followed.errors);
     let mut repository = if tree.entry(".github")? == Some(Entry::Directory) {
-        rules::detect_repository(&tree, &settings, &runs)?
+        rules::detect_repository(&tree, &settings, &runs, Some(slug))?
     } else {
         Vec::new()
     };
@@ -655,6 +655,11 @@ fn scan(args: &Args, paths: &[PathBuf], follower: Option<&GitHub>) -> Result<Sca
             )
         })
         .collect();
+    // `--repository` names the one repository of the local inputs, so it is not read for several.
+    let named = args
+        .repository
+        .as_deref()
+        .filter(|_| github_dirs.len() == 1);
     let mut repository = per_config(
         &github_dirs,
         &mut configs,
@@ -662,7 +667,7 @@ fn scan(args: &Args, paths: &[PathBuf], follower: Option<&GitHub>) -> Result<Sca
         |dirs, settings| {
             engine::parallel_map(dirs, |github| {
                 let root = github.parent().unwrap_or(Path::new("")).to_path_buf();
-                rules::detect_repository(&LocalTree::new(root, &parsed), settings, &runs)
+                rules::detect_repository(&LocalTree::new(root, &parsed), settings, &runs, named)
             })
         },
     );

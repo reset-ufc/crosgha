@@ -96,7 +96,7 @@ whatever it checks, and a scanner counts whatever its settings are. Rules that q
 | [Pinned-Dependencies](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L527) | Pin Dockerfile dependencies by hash. | not checked: no rule reads Dockerfiles |
 | [SAST](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L556) | Run CodeQL in CI. | [`missing-security-tooling`](rule-examples.md#missing-security-tooling) (only looks for a `github/codeql-action/analyze` step) |
 | [SBOM](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L562) | Keep an SBOM. | not checked alone: a missing SBOM is not reported, see [`unsigned-release`](rule-examples.md#unsigned-release) |
-| [Security-Policy](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L626) | Keep a `SECURITY.md`. | not checked: no rule checks for one |
+| [Security-Policy](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L626) | Keep a `SECURITY.md`. | [`missing-security-tooling`](rule-examples.md#missing-security-tooling) (`SECURITY.md` in `.github`, the root, or `docs`; the owner's public `.github` default through the API) |
 | [Signed-Releases](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L634) | Sign release artifacts. | [`unsigned-release`](rule-examples.md#unsigned-release) |
 | [Token-Permissions](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L702) | Grant write scopes per job, and only the ones needed. | [`excessive-permissions`](rule-examples.md#excessive-permissions), [`workflow-level-permissions`](rule-examples.md#workflow-level-permissions) (does not know which scopes a job needs) |
 | [Vulnerabilities](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L717) | Update vulnerable dependencies. | [`known-vulnerable-action`](rule-examples.md#known-vulnerable-action) (referenced actions only) |
@@ -135,8 +135,8 @@ Numbers refer to the [guide's PDF](https://github.com/aquasecurity/chain-bench/b
 
 | Control | Recommendation | crosgha |
 |---|---|---|
-| 1.1.6 | Set code owners for sensitive code and configuration. | not checked: no rule reads `CODEOWNERS` |
-| 1.2.1 | Keep a `SECURITY.md` in public repositories. | not checked: no rule checks for one |
+| 1.1.6 | Set code owners for sensitive code and configuration. | [`missing-security-tooling`](rule-examples.md#missing-security-tooling) (a `CODEOWNERS` line for `.github/workflows`; the other paths are not checked) |
+| 1.2.1 | Keep a `SECURITY.md` in public repositories. | [`missing-security-tooling`](rule-examples.md#missing-security-tooling) (also reports private repositories) |
 | 2.2.5 | Enforce runtime security on build workers. | [`runtime-monitoring`](rule-examples.md#runtime-monitoring) (harden-runner only; reports `egress-policy: audit` on Linux runners) |
 | 2.3.5 | Minimize who can trigger a build. | [`dangerous-trigger`](rule-examples.md#dangerous-trigger) (the two privileged triggers) |
 | 2.3.6 | Scan pipelines for misconfigurations. | not checked: no rule looks for a workflow scanner; crosgha is one |

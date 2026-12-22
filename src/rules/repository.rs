@@ -7,6 +7,7 @@ use yaml_serde::Value;
 use yamlpath::Route;
 
 use super::{Finding, Options, Rule, common};
+use crate::github::{ApiError, GitHub};
 use crate::policy::{Persona, Severity};
 use crate::tree::Tree;
 use crate::workflow::Workflow;
@@ -26,9 +27,10 @@ pub const COOLDOWN: Rule = Rule {
 
 // Fares et al. (arXiv 2601.14455) FGB-05 "Hardening Gap Weakness" and the StepSecurity
 // secure-repo checks (Dependabot, CodeQL, dependency review, OpenSSF Scorecard).
+// The policy files (SECURITY.md, code owners) share this rule: each gap is one finding, named by its file.
 pub const TOOLING: Rule = Rule {
     id: "missing-security-tooling",
-    summary: "Repositories should run dependency updates, CodeQL, dependency review, and OpenSSF Scorecard.",
+    summary: "Repositories should have a SECURITY.md and code owners for their workflows, and run dependency updates, CodeQL, dependency review, and OpenSSF Scorecard.",
     tag: "missing-security-tooling",
     severity: Severity::Note,
     persona: Persona::Auditor,
@@ -301,26 +303,294 @@ pub fn tooling(
         missing.push("automated dependency updates (Dependabot or Renovate)".to_owned());
     }
     missing.extend(unused.iter().map(|(name, _)| format!("{name} workflow")));
-    Ok(missing
+    Ok(missing.into_iter().map(|what| gap(tree, what)).collect())
+}
+
+/// The gaps of `tree` in its policy files: no SECURITY.md, and no code owners for its workflows. `github` and
+/// `repository` (`owner/name`) let the owner's `.github` repository supply a SECURITY.md.
+pub fn policy(
+    tree: &dyn Tree,
+    github: Option<&GitHub>,
+    repository: Option<&str>,
+) -> Result<Vec<Located>, String> {
+    let mut missing = Vec::new();
+    missing.extend(security_policy(tree, github, repository)?);
+    missing.extend(code_owners(tree)?);
+    Ok(missing.into_iter().map(|what| gap(tree, what)).collect())
+}
+
+/// One finding for the repository as a whole, `what` being the missing part.
+fn gap(tree: &dyn Tree, what: String) -> Located {
+    Located {
+        path: tree.path(".github"),
+        place: Place::Repository { anchor: None },
+        finding: Finding {
+            rule: &TOOLING,
+            severity: TOOLING.severity,
+            message: format!("repository has no {what}"),
+            location: "repository".to_owned(),
+            line: 1,
+            column: 1,
+            end_line: 1,
+            end_column: 1,
+            route: Route::default(),
+            fix: None,
+            concepts: &[],
+        },
+    }
+}
+
+/// The folders GitHub reads a repository's community health files from, in its order of precedence. A
+/// CODEOWNERS file in an earlier folder hides the later ones:
+/// https://github.com/github/docs/blob/c31498743de93403add24bf4f5ffcfe7812433c4/content/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners.md#L34-L36
+/// SECURITY.md is read from the same folders: the table of defaults lists it, and the `.github` folder
+/// is its first place, https://github.com/github/docs/blob/c31498743de93403add24bf4f5ffcfe7812433c4/content/communities/setting-up-your-project-for-healthy-contributions/creating-a-default-community-health-file.md#L27-L31
+const HEALTH_DIRS: [&str; 3] = [".github", "", "docs"];
+
+/// What the docs of both files name the places that were read, for the messages.
+const READ: &str = "read .github, the root, and docs";
+
+/// Reads a repository's SECURITY.md from `HEALTH_DIRS`. Its owner's `.github` repository supplies one when
+/// the repository has none, https://github.com/github/docs/blob/c31498743de93403add24bf4f5ffcfe7812433c4/content/communities/setting-up-your-project-for-healthy-contributions/creating-a-default-community-health-file.md#L21
+///
+/// Returns the gap, or `None` when the repository has a policy, or when the API could not tell whether the
+/// owner has one, which says nothing rather than guess. Offline, or without a repository name, the owner's
+/// default is not read, and the message says so.
+fn security_policy(
+    tree: &dyn Tree,
+    github: Option<&GitHub>,
+    repository: Option<&str>,
+) -> Result<Option<String>, String> {
+    if health_file(tree, "SECURITY.md")?.is_some() {
+        return Ok(None);
+    }
+    let owner = repository
+        .and_then(|slug| slug.split_once('/'))
+        .map(|(owner, _)| owner);
+    let (Some(github), Some(owner)) = (github, owner) else {
+        return Ok(Some(format!(
+            "SECURITY.md ({READ}; the owner's .github repository was not read)"
+        )));
+    };
+    match default_policy(github, owner) {
+        Ok(true) => Ok(None),
+        Ok(false) => Ok(Some(format!(
+            "SECURITY.md ({READ}, and the owner's .github repository)"
+        ))),
+        Err(_) => Ok(None),
+    }
+}
+
+/// Whether the owner's `.github` repository has a SECURITY.md in `HEALTH_DIRS`. GitHub uses its defaults only
+/// when the repository is public (internal for an Enterprise Managed Users organization), so a private one
+/// counts for nothing: https://github.com/github/docs/blob/c31498743de93403add24bf4f5ffcfe7812433c4/content/communities/setting-up-your-project-for-healthy-contributions/creating-a-default-community-health-file.md#L21
+/// The visibility is the one `GET /repos/{owner}/{repo}` answers: https://docs.github.com/en/rest/repos/repos#get-a-repository
+fn default_policy(github: &GitHub, owner: &str) -> Result<bool, ApiError> {
+    let Some(repo) = github.get(&format!("/repos/{owner}/.github"))? else {
+        return Ok(false);
+    };
+    if repo["visibility"].as_str() == Some("private") {
+        return Ok(false);
+    }
+    for directory in HEALTH_DIRS {
+        // https://docs.github.com/en/rest/repos/contents#get-repository-content
+        let Some(listing) = github.get(&format!("/repos/{owner}/.github/contents/{directory}"))?
+        else {
+            continue;
+        };
+        let found = listing.as_array().into_iter().flatten().any(|item| {
+            item["name"]
+                .as_str()
+                .is_some_and(|name| name.eq_ignore_ascii_case("SECURITY.md"))
+        });
+        if found {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The path of the first file named `name` in `HEALTH_DIRS`, matched without regard to case: the docs
+/// spell the names in capitals, and Scorecard matches `security.md` in any case
+/// (https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/checks/raw/security_policy.go#L139-L143).
+fn health_file(tree: &dyn Tree, name: &str) -> Result<Option<String>, String> {
+    for directory in HEALTH_DIRS {
+        let found = tree
+            .files(directory)?
+            .into_iter()
+            .find(|file| file.eq_ignore_ascii_case(name));
+        if let Some(file) = found {
+            return Ok(Some(crate::tree::join(directory, &file)));
+        }
+    }
+    Ok(None)
+}
+
+/// GitHub does not load a CODEOWNERS file over 3 MB, so such a file gives no owners. The docs leave MB
+/// undefined, so the limit is 3 MiB: a file between the two sizes stays unreported.
+/// https://github.com/github/docs/blob/c31498743de93403add24bf4f5ffcfe7812433c4/content/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners.md#L50-L52
+const CODEOWNERS_LIMIT: usize = 3 * 1024 * 1024;
+
+/// The gap of a repository whose workflows no CODEOWNERS line gives an owner, as GitHub recommends for
+/// `.github/workflows`: https://github.com/github/docs/blob/c31498743de93403add24bf4f5ffcfe7812433c4/content/actions/reference/security/secure-use.md#L163-L165
+/// Only the workflows of the scan count, and a repository without any gets no finding. A file with a line
+/// this matcher does not model gets none either.
+fn code_owners(tree: &dyn Tree) -> Result<Option<String>, String> {
+    let workflows: Vec<String> = tree
+        .files(".github/workflows")?
         .into_iter()
-        .map(|what| Located {
-            path: tree.path(".github"),
-            place: Place::Repository { anchor: None },
-            finding: Finding {
-                rule: &TOOLING,
-                severity: TOOLING.severity,
-                message: format!("repository has no {what}"),
-                location: "repository".to_owned(),
-                line: 1,
-                column: 1,
-                end_line: 1,
-                end_column: 1,
-                route: Route::default(),
-                fix: None,
-                concepts: &[],
-            },
+        .filter(|name| name.ends_with(".yml") || name.ends_with(".yaml"))
+        .collect();
+    if workflows.is_empty() {
+        return Ok(None);
+    }
+    let gap = format!("code owners for .github/workflows ({READ})");
+    let Some(path) = health_file(tree, "CODEOWNERS")? else {
+        return Ok(Some(gap));
+    };
+    let Some(text) = tree.read(&path)? else {
+        return Ok(Some(gap));
+    };
+    if text.len() > CODEOWNERS_LIMIT {
+        return Ok(Some(gap));
+    }
+    let Some(lines) = parse_code_owners(&text) else {
+        return Ok(None);
+    };
+    let owned = workflows.iter().any(|name| {
+        let file = [".github", "workflows", name.as_str()];
+        owns(&lines, &file, Scope::Named) || owns(&lines, &file, Scope::Ancestors)
+    });
+    Ok((!owned).then_some(gap))
+}
+
+/// One CODEOWNERS line: its pattern, and whether it names an owner.
+struct Line {
+    pattern: String,
+    owned: bool,
+}
+
+/// Which paths a pattern covers, besides the file it names. The docs say a pattern with a trailing slash
+/// covers the files below its directory (`/build/logs/`), and say nothing about a pattern that names a
+/// directory without one, while gitignore covers the files below any directory it matches
+/// (https://github.com/git/git/blob/dec13ab65fd1479d0d70a320aeac692fd289dcf2/Documentation/gitignore.adoc#L176-L178).
+/// A gap is reported only when neither reading gives an owner.
+#[derive(Clone, Copy)]
+enum Scope {
+    /// The file, and the directories that a pattern with a trailing slash names.
+    Named,
+    /// Also every directory above the file.
+    Ancestors,
+}
+
+/// The lines of a CODEOWNERS file: `None` when a line has syntax this matcher does not model. Those are a
+/// leading `!`, `[ ]`, or a backslash (the docs say GitHub does not read them as gitignore does), an empty
+/// pattern, and a word that is neither an owner nor a comment, which GitHub skips.
+/// https://github.com/github/docs/blob/c31498743de93403add24bf4f5ffcfe7812433c4/content/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners.md#L58-L64
+/// https://github.com/github/docs/blob/c31498743de93403add24bf4f5ffcfe7812433c4/content/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners.md#L79
+fn parse_code_owners(text: &str) -> Option<Vec<Line>> {
+    let mut lines = Vec::new();
+    for line in text.lines() {
+        let mut words = line.split_whitespace();
+        let Some(pattern) = words.next() else {
+            continue;
+        };
+        if pattern.starts_with('#') {
+            continue;
+        }
+        if pattern.trim_end_matches('/').is_empty()
+            || pattern.starts_with('!')
+            || pattern.contains(['\\', '[', ']'])
+        {
+            return None;
+        }
+        let mut owned = false;
+        for word in words {
+            if word.starts_with('#') {
+                break;
+            }
+            if !word.contains('@') {
+                return None;
+            }
+            owned = true;
+        }
+        lines.push(Line {
+            pattern: pattern.to_owned(),
+            owned,
+        });
+    }
+    Some(lines)
+}
+
+/// Whether the last line that covers `path` names an owner. A line without owners covers its files without
+/// giving them one, which is how the docs remove the owners of `/apps/github`
+/// (https://github.com/github/docs/blob/c31498743de93403add24bf4f5ffcfe7812433c4/content/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners.md#L95-L98).
+fn owns(lines: &[Line], path: &[&str], scope: Scope) -> bool {
+    lines
+        .iter()
+        .rev()
+        .find(|line| line.covers(path, scope))
+        .is_some_and(|line| line.owned)
+}
+
+impl Line {
+    /// Whether the pattern covers `path`, a file given by its segments from the root. The pattern is
+    /// relative to the root when it has a slash (not counting a trailing one), and matches the last segment
+    /// of each path otherwise (https://github.com/git/git/blob/dec13ab65fd1479d0d70a320aeac692fd289dcf2/Documentation/gitignore.adoc#L91-L111).
+    fn covers(&self, path: &[&str], scope: Scope) -> bool {
+        let (body, directories_only) = match self.pattern.strip_suffix('/') {
+            Some(body) => (body, true),
+            None => (self.pattern.as_str(), false),
+        };
+        let anchored = body.contains('/');
+        let segments: Vec<&str> = body.trim_start_matches('/').split('/').collect();
+        let file = path.len();
+        let lengths = match (directories_only, scope) {
+            (true, _) => 1..file,
+            (false, Scope::Ancestors) => 1..file + 1,
+            (false, Scope::Named) => file..file + 1,
+        };
+        lengths.into_iter().any(|length| {
+            let prefix = &path[..length];
+            if anchored {
+                match_segments(&segments, prefix)
+            } else {
+                match_segment(segments[0], prefix[length - 1])
+            }
         })
-        .collect())
+    }
+}
+
+/// Matches the segments of a pattern against the segments of a path. `**` matches any number of whole
+/// segments, the other pattern segments exactly one (https://github.com/git/git/blob/dec13ab65fd1479d0d70a320aeac692fd289dcf2/Documentation/gitignore.adoc#L124-L138).
+fn match_segments(pattern: &[&str], path: &[&str]) -> bool {
+    match pattern.split_first() {
+        None => path.is_empty(),
+        Some((&"**", rest)) => (0..=path.len()).any(|skip| match_segments(rest, &path[skip..])),
+        Some((first, rest)) => path
+            .split_first()
+            .is_some_and(|(name, tail)| match_segment(first, name) && match_segments(rest, tail)),
+    }
+}
+
+/// Matches one name against a glob of `*` (any run of characters) and `?` (one character). The rest of
+/// gitignore's syntax is out of scope: a pattern that needs it is rejected by `parse_code_owners`.
+fn match_segment(pattern: &str, name: &str) -> bool {
+    fn matches(pattern: &[char], name: &[char]) -> bool {
+        match pattern.split_first() {
+            None => name.is_empty(),
+            Some(('*', rest)) => (0..=name.len()).any(|skip| matches(rest, &name[skip..])),
+            Some(('?', rest)) => name
+                .split_first()
+                .is_some_and(|(_, tail)| matches(rest, tail)),
+            Some((&literal, rest)) => name
+                .split_first()
+                .is_some_and(|(&first, tail)| first == literal && matches(rest, tail)),
+        }
+    }
+    let pattern: Vec<char> = pattern.chars().collect();
+    let name: Vec<char> = name.chars().collect();
+    matches(&pattern, &name)
 }
 
 /// The pins each onboarded workflow lists in the lockfile, keyed by its repo-relative path. A workflow

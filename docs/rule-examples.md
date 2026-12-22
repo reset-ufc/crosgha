@@ -8011,7 +8011,7 @@ updates:
 
 ## `missing-security-tooling`
 
-Repositories should run dependency updates, CodeQL, dependency review, and OpenSSF Scorecard.
+Repositories should have a SECURITY.md and code owners for their workflows, and run dependency updates, CodeQL, dependency review, and OpenSSF Scorecard.
 
 **Non-compliant**
 
