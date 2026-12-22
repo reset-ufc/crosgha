@@ -1,0 +1,7 @@
+name: long-01
+on:
+  push:
+    branches: [main]
+jobs:
+  next:
+    uses: ./.github/workflows/long-02.yml
