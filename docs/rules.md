@@ -19,6 +19,8 @@ fixtures.
 | `github-env-injection` | `github-env-injection` | error | regular | workflow | steps | zizmor: `github-env` |  | [examples](rule-examples.md#github-env-injection) |
 | `llm-prompt-injection` | `llm-prompt-injection` | error | regular | workflow | steps |  |  | [examples](rule-examples.md#llm-prompt-injection) |
 | `pwn-request` | `pwn-request` | error | regular | workflow |  |  |  | [examples](rule-examples.md#pwn-request) |
+| `unchecked-comment-actor` | `pwn-request` | warning | regular | workflow |  |  |  | [examples](rule-examples.md#unchecked-comment-actor) |
+| `unchecked-label-actor` | `pwn-request` | note | pedantic | workflow |  |  |  | [examples](rule-examples.md#unchecked-label-actor) |
 | `dangerous-trigger` | `dangerous-trigger` | warning | pedantic | workflow |  | zizmor: `dangerous-triggers` |  | [examples](rule-examples.md#dangerous-trigger) |
 | `unsafe-if-condition` | `unsafe-if-condition` | warning | regular | workflow | steps | zizmor: `bot-conditions`, `unsound-condition`; actionlint: `if-cond`; ghlint: `DoubleCurlyIf` |  | [examples](rule-examples.md#unsafe-if-condition) |
 | `artifact-poisoning` | `artifact-poisoning` | warning | regular | workflow |  |  |  | [examples](rule-examples.md#artifact-poisoning) |

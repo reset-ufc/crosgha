@@ -228,7 +228,7 @@ fn only_boolean(expression: &str) -> bool {
 }
 
 /// `text` split on `operator` where it stands outside string literals, parentheses, and indexes.
-fn split_outside_groups<'a>(text: &'a str, operator: &str) -> Vec<&'a str> {
+pub fn split_outside_groups<'a>(text: &'a str, operator: &str) -> Vec<&'a str> {
     let bytes = text.as_bytes();
     let mut parts = Vec::new();
     let (mut start, mut depth, mut quoted) = (0, 0, false);
