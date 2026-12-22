@@ -1,6 +1,7 @@
 use yaml_serde::Value;
 
 use super::common::{self, Job, Step};
+use super::runner::HOSTED_LABELS;
 use super::{Finding, Rule, expression, permissions};
 use crate::policy::{Persona, Severity};
 use crate::workflow::Workflow;
@@ -105,33 +106,6 @@ fn oidc_login(step: &Step, selects: &[&str], excludes: &[&str]) -> Option<bool> 
     }
     Some(selects.iter().all(|key| present(step.input(key))))
 }
-
-/// Labels of GitHub-hosted runners. A job whose `runs-on` names only these gets a runner that GitHub
-/// runs, so the files show where its steps run. Sources at 44f009da482ef1470b37ffea456821014d892a1f:
-/// https://github.com/github/docs/blob/44f009da482ef1470b37ffea456821014d892a1f/data/reusables/actions/supported-github-runners.md
-/// and `ubuntu-slim` at https://github.com/github/docs/blob/44f009da482ef1470b37ffea456821014d892a1f/content/actions/reference/runners/github-hosted-runners.md#L55
-const HOSTED_LABELS: &[&str] = &[
-    "ubuntu-latest",
-    "ubuntu-24.04",
-    "ubuntu-22.04",
-    "ubuntu-26.04",
-    "ubuntu-22.04-arm",
-    "ubuntu-24.04-arm",
-    "ubuntu-26.04-arm",
-    "ubuntu-slim",
-    "windows-latest",
-    "windows-2025",
-    "windows-2025-vs2026",
-    "windows-2022",
-    "windows-11-arm",
-    "windows-11-vs2026-arm",
-    "macos-latest",
-    "macos-15",
-    "macos-15-intel",
-    "macos-26",
-    "macos-26-intel",
-    "xcode-27",
-];
 
 /// Whether `runs-on` names only GitHub-hosted labels, written out. An expression, a runner group, or a
 /// self-hosted or custom label leaves the job out.
