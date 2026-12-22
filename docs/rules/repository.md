@@ -53,8 +53,8 @@ default setup, which has no workflow file, MegaLinter, whose configuration selec
 other than the dependency review.
 
 The `SECURITY.md` finding is reported when none exists in `.github`, the root, or `docs`, in any letter case. With a
-token and a known repository (`--repository`, or a remote input), the owner's `.github` repository can supply one, if it
-is public. A failed API read reports nothing about it. Offline, that default is not read, and the message says so.
+token and a known repository (`--repository`, or a remote input), the owner's `.github` repository can supply one, unless
+it is private. A failed API read reports nothing about it. Offline, that default is not read, and the message says so.
 
 The code owner finding is reported when no `CODEOWNERS` line gives an owner to a file in `.github/workflows`. The scan
 reads the first `CODEOWNERS` file that it finds in `.github`, the root, or `docs`, and a file over 3 MB counts as having
@@ -62,8 +62,8 @@ no owners. A line it does not model (a leading `!`, a `[ ]`, a backslash, or a w
 comment) makes it report nothing about code owners. A repository without workflows does not get this finding.
 
 Apart from the update configs, the policy files, and the owner's `.github` repository, it reads nothing outside
-`.github/workflows`. Inline ignore comments and the config `ignore` entries do not apply to it, because its findings
-apply to the whole repository. Disable it with `rules.missing-security-tooling.disable`
+`.github/workflows`. Its findings apply to the whole repository, so inline ignore comments and a config `ignore`
+entry for a workflow do not apply to it; the entry `.github` ignores all of them. Disable it with `rules.missing-security-tooling.disable`
 ([configuration](../configuration.md#config-file)).
 
 **Why it matters.** Fares et al. (arXiv [2601.14455](https://arxiv.org/abs/2601.14455), hardening gap FGB-05) and
@@ -240,8 +240,8 @@ A step whose action has no lockfile entry is not covered by the lockfile's pinne
 and commit the lockfile. `--fix` does not write it, because the tool resolves the commits online. To ignore a finding,
 see [ignoring findings](../configuration.md#ignoring-findings).
 
-**Example.** The fixture repository `tests/fixtures/repos/unlocked-action` has a lockfile that lists two of the three
-actions of `ci.yml`. The step `actions/setup-node@v4` is reported. The test
+**Example.** The fixture repository `tests/fixtures/repos/unlocked-action` has a lockfile that lists one of the two
+remote actions of `ci.yml`. The step `actions/setup-node@v4` is reported. The test
 `unlocked_action_reports_only_onboarded_steps_missing_from_the_lockfile` asserts that report and the steps that are not
 reported.
 
@@ -404,5 +404,6 @@ jobs:
 ```
 
 The fixture also holds the cases that must not be reported: a chain of exactly three levels, a shared name reached from a
-root, a cycle with and without a root, and an unnamed workflow that starts a chain. The test
+root, and a cycle with and without a root. Its second finding is on `23-prune.yml`, in a chain that starts at an
+unnamed workflow. The test
 `workflow_run_chains_report_only_the_workflow_at_the_fourth_level` asserts the two findings and their messages.

@@ -37,17 +37,18 @@ outer map also defines `A` or a script of the job writes to `GITHUB_ENV`. In an 
 start with a letter or `_`, or holds anything but letters, digits, `-`, and `_`; a `$/` reference with an `@ref`; a
 `runs.image` that is neither a Dockerfile nor `docker://image`; a `runs.pre` in an action that a scanned workflow or
 composite action calls with `uses: ./path` (the syntax page says `runs.pre` is not supported for local actions; an
-action that no scanned file calls is not reported); a missing `name` or `description`; a `runs.using` that is missing or
+action that no scanned file calls is not reported); a missing `name` or `description`; a `runs.using`
 outside composite, docker, node12, node16, node20, and node24, or the key that runtime requires (`runs.steps` as a list
 for composite, `runs.image` for docker, `runs.main` for the node runtimes); a composite step with neither or both of
 `uses` and `run`; a key that a composite `run` or `uses` step cannot set; and a composite `run` step without `shell`.
+A missing `runs.using` is a parse error instead: the file is reported on stderr and the run exits 2.
 
 In a job, a `uses: ./path` step that runs before any step that may put the repository on disk, since GitHub says "You
 must check out your repository before using the action" ([workflow
 syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax)). Any earlier `uses` step
 counts, since a checkout, a download, or a composite action may fetch it. So do `run` steps that run `git clone`, `git
-init`, `git fetch`, `gh repo clone`, `curl`, `wget`, `Invoke-WebRequest`, or `Invoke-RestMethod`. A job with a
-`container` is not checked, and neither is a path with `${{ }}`.
+init`, `git fetch`, `gh repo clone`, `curl`, `wget`, `Invoke-WebRequest`, `Invoke-RestMethod`, or their aliases
+`iwr` and `irm`. A job with a `container` is not checked, and neither is a path with `${{ }}`.
 
 **Reusable workflow calls.** A job whose `uses` is `./path` in the same repository is checked against the called file
 when the scan has it and it parses. A path below `.github/workflows` is reported as a subdirectory. A called file whose
@@ -402,8 +403,8 @@ authenticated groups) and skips `auth`, `config`, `version`, `alias`, the extens
 `attestation trusted-root`, and `attestation verify` with `--bundle`; a `gh auth login` earlier in the job satisfies it.
 A step that sets `GH_ENTERPRISE_TOKEN` without `GH_HOST` is reported instead as missing the host. The repository check
 covers the commands that read one. An earlier checkout, `git clone`, `gh repo clone`, `GH_REPO`, or `--repo` satisfies
-it. It is skipped for `gh api` without a `{owner}`, `{repo}`, or `{branch}` placeholder, for `gh repo` subcommands that
-act on the current repository, for organization or user secrets, variables, and rulesets, and for an operand that may be
+it. It is skipped for `gh api` without a `{owner}`, `{repo}`, or `{branch}` placeholder, for `gh repo` subcommands other
+than `autolink`, `deploy-key`, `read-dir`, `read-file`, and `rename`, for organization or user secrets, variables, and rulesets, and for an operand that may be
 a URL or an expression. The environment it reads is the workflow's, the job's, the container's, and the step's `env`,
 plus variables the script exports and `GITHUB_ENV` writes of earlier steps; a step `env` given an expression sets an
 unknown set of variables, which satisfies both checks.

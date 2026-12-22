@@ -13,9 +13,10 @@ Jobs should start with a runtime monitor such as harden-runner.
 
 **What it reports.** Two things. First, every job that has steps, unless its first step is
 `step-security/harden-runner`, matched without case. A monitor placed anywhere but first does not count, and neither
-does a local action named like one. Four kinds of job are skipped: jobs whose labels include `ubuntu-slim`; jobs with a
-`container` whose labels do not include `self-hosted` (harden-runner needs `sudo` on the VM); reusable-workflow callers,
-which have no steps of their own; and jobs whose steps all sit inside a `parallel` block.
+does a local action named like one. When the job starts with a `parallel` group, the first step of the group counts.
+Three kinds of job are skipped: jobs whose labels include `ubuntu-slim`; jobs with a `container` whose labels do not
+include `self-hosted` (harden-runner needs `sudo` on the VM); and reusable-workflow callers, which have no steps of
+their own.
 
 Second, every harden-runner step whose `egress-policy` is `audit`, in a job whose labels prove a Linux runner. Spaces
 around the value are trimmed and the case must match, as the action does: `Audit` fails the job instead. The labels

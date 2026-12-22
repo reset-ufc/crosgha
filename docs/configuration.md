@@ -14,6 +14,8 @@ Rules are grouped by sensitivity, with zizmor's persona names. Each persona incl
 ## Online rules
 
 Rules with scope `online` in the [rule table](rules.md) query the GitHub API, and so does `repo-org-settings`.
+`missing-security-tooling` runs without the API, but asks it, when it can, about GitHub's secret scanning and the
+`SECURITY.md` of the owner's `.github` repository.
 
 - Online rules run whenever a token is available (`--gh-token`, `GH_TOKEN`, or `GITHUB_TOKEN`), unless `--offline` or
   `--no-online-audits` is set.

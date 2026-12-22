@@ -895,6 +895,15 @@ jobs:
 ```
 
 ```text
+warning[cache-poisoning]: cache path covers the login file `~/.cargo/credentials.toml`, and anyone with read access can read the cache
+  --> .github/workflows/example.yml:11:9
+   |
+11 |       - uses: actions/cache@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+   |         ^^^^ job `release`, step 1
+   |
+   = help: Caches must not be writable from low-trust triggers or restored into release builds.
+   = note: same as zizmor: cache-poisoning
+
 warning[cache-poisoning]: release build restores a cache that other runs can write
   --> .github/workflows/example.yml:11:9
    |
@@ -904,7 +913,7 @@ warning[cache-poisoning]: release build restores a cache that other runs can wri
    = help: Caches must not be writable from low-trust triggers or restored into release builds.
    = note: same as zizmor: cache-poisoning
 
-Checked 1 workflow file: 4 findings (1 warning, 3 notes).
+Checked 1 workflow file: 5 findings (2 warnings, 3 notes).
 ```
 
 Compliant:

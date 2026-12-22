@@ -160,6 +160,8 @@ note[cache-misuse]: setup action has a built-in `cache` input for this
    |
    = help: Use the setup action's `cache` input instead of a separate actions/cache step.
 
+...
+
 error[script-injection]: untrusted `github.event.pull_request.title` expands into a script
   --> .github/workflows/ci.yml:20:9
    |
@@ -381,7 +383,7 @@ count. `install` writes to the hooks directory git resolves for the repository, 
 
 ```console
 $ crosgha hook install -- --offline --persona pedantic
-Installed /tmp/opencode/acme-site/.git/hooks/pre-push.
+Installed /home/you/acme-site/.git/hooks/pre-push.
 ```
 
 Its arguments, blocking behavior, and removal are in [Usage](usage.md#pre-push-hook).
