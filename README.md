@@ -3,7 +3,7 @@
 aCtions Repair Of miSconfigured GitHub Actions: a Rust CLI and GitHub Action that detects smells in GitHub Actions
 workflows and fixes them deterministically without changing comments or formatting.
 
-- 54 rules cover the smell taxonomy: 45 check workflow or action files, 4 check the repository, and 5 query the GitHub
+- 56 rules cover the smell taxonomy: 47 check workflow or action files, 4 check the repository, and 5 query the GitHub
   API.
 - Composite actions (`action.yml`) get the step rules, and JavaScript and Docker actions their metadata checks: the
   repository's root action and the local actions its workflows call are found with the workflows. With

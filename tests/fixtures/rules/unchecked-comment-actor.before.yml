@@ -1,0 +1,159 @@
+name: Comment commands
+on:
+  issue_comment:
+    types: [created]
+permissions: {}
+jobs:
+  deploy: # expect: unchecked-comment-actor
+    if: github.event.comment.body == '/deploy'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - run: make deploy
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  inherit: # expect: unchecked-comment-actor
+    uses: ./.github/workflows/release.yml
+    secrets: inherit
+  write-all: # expect: unchecked-comment-actor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: write-all
+    steps:
+      - run: make comment
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: echo "gate"
+  # A condition of a job it needs does not reach this job unless the gate checks the actor.
+  publish: # expect: unchecked-comment-actor
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make publish
+  # The job names the event, and the condition still runs it for a comment.
+  agent: # expect: unchecked-comment-actor
+    if: github.event_name == 'issue_comment' && contains(github.event.comment.body, '@agent')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - run: make agent
+  # `||` keeps a branch that runs for the comment, so the event does not exclude the job.
+  sync: # expect: unchecked-comment-actor
+    if: github.event_name != 'issue_comment' || contains(github.event.comment.body, '/sync')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: make sync
+        env:
+          SYNC_KEY: ${{ secrets.SYNC_KEY }}
+  # The `workflow_dispatch` alternative cannot hold for a comment, but the comment one checks nobody.
+  dispatch-or-body: # expect: unchecked-comment-actor
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.comment.body, '/release')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make release
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  # `!=` excludes one bot and lets every other person in.
+  inequality-only: # expect: unchecked-comment-actor
+    if: github.actor != 'dependabot[bot]' && contains(github.event.comment.body, '/deploy')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make deploy
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+  # One alternative of `||` lets everyone through.
+  or-alternative: # expect: unchecked-comment-actor
+    if: github.actor == 'alice' || github.event.comment.body == '/deploy'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make deploy
+  # The issue's and the pull request's author are other people than the commenter.
+  issue-role: # expect: unchecked-comment-actor
+    if: github.event.issue.author_association == 'OWNER'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make deploy
+  pull-request-role: # expect: unchecked-comment-actor
+    if: github.event.pull_request.author_association == 'MEMBER'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make deploy
+  # The PR-Agent action runs with write access and an API key, and its docs name no actor check.
+  pr-agent: # expect: unchecked-comment-actor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: Codium-ai/pr-agent@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        env:
+          OPENAI_KEY: ${{ secrets.OPENAI_API_KEY }}
+  # Bots are let through by `allowed_bots`, so the action's write check does not apply to them.
+  claude-bots: # expect: unchecked-comment-actor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: anthropics/claude-code-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          allowed_bots: '*'
+  # A cycle of `needs` checks nothing, so the job after it stays reported.
+  loop-a:
+    needs: loop-b
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: echo "a"
+  loop-b:
+    needs: loop-a
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: echo "b"
+  cycled: # expect: unchecked-comment-actor
+    needs: loop-a
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - run: make publish
+  # Only the automatic token, with read access: nothing for this rule to protect.
+  token-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - run: gh api "repos/${GITHUB_REPOSITORY}"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

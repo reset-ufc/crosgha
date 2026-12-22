@@ -1,0 +1,42 @@
+name: Label triggers
+on:
+  pull_request_target:
+    types: [labeled]
+permissions: {}
+jobs:
+  # The label's name says what was requested, not who requested it.
+  preview: # expect: unchecked-label-actor
+    if: github.event.label.name == 'safe to test'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - run: make preview
+        env:
+          PREVIEW_TOKEN: ${{ secrets.PREVIEW_TOKEN }}
+  # A head SHA pins the code, but it does not show who applied the label.
+  review-build: # expect: unchecked-label-actor
+    if: github.event.label.name == 'reviewed'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: make build
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+  # Only the automatic token with read access: nothing for this rule to protect.
+  token-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - run: make test
+        env:
+          GH_TOKEN: ${{ github.token }}
