@@ -1,25 +1,34 @@
 name: Auto-merge
 on:
   pull_request_target:
-    types: [opened, labeled]
-  push:
-    branches: [main]
+    types: [opened]
   workflow_dispatch:
+  schedule:
+    - cron: '30 2 * * *'
 permissions: {}
 jobs:
-  push-merge: # expect: unchecked-auto-merge
+  pr-merge: # expect: unchecked-auto-merge
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - run: gh pr merge --admin --merge 42
+      - run: gh pr merge --admin --merge 42 "$PR_URL"
         env:
           GH_TOKEN: ${{ github.token }}
-  # A maintainer starts this job by hand, so the job is not reported.
-  maintainer-dispatch:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  dispatch-merge:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - run: gh pr merge --admin --merge "$PR_NUMBER"
+      - run: gh pr merge --admin --merge "$PR_NUMBER" "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  scheduled-merge:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --admin --merge 42
         env:
           GH_TOKEN: ${{ github.token }}

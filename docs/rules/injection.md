@@ -493,43 +493,61 @@ A job that merges a pull request must check who opened it, or merge only the pul
 |---|---|---|---|---|
 | warning | pedantic | workflow | none | none |
 
-**What the rule reports.** A job that merges pull requests with no condition on the author. These commands merge, or
-enable merging: `gh pr merge --auto` and `gh pr merge --admin` in a `run` step
-([`--auto`](https://github.com/cli/cli/blob/3d5a9e355a837f2f5ee78d7484c118cc1342ad1a/pkg/cmd/pr/merge/merge.go#L182)
-merges "only after necessary requirements are met";
-[`--admin`](https://github.com/cli/cli/blob/3d5a9e355a837f2f5ee78d7484c118cc1342ad1a/pkg/cmd/pr/merge/merge.go#L174)
-merges "a pull request that does not meet requirements"), and the actions whose documentation says that they merge:
-[peter-evans/enable-pull-request-automerge](https://github.com/peter-evans/enable-pull-request-automerge/blob/dc1e82b3aec8baef67bbcaee0ede17f4009a8185/README.md#L5)
-enables auto-merge on a pull request, and
-[pascalgn/automerge-action](https://github.com/pascalgn/automerge-action/blob/7961b8b5eec56cc088c140b56d864285eabd3f67/README.md#L3)
-merges pull requests "when they are ready".
+**What the rule reports.** A job that merges pull requests with no check of who opened them. These merge, or enable
+merging:
 
-**Which jobs are checked.** The rule reads the same actor checks as
-[`unchecked-comment-actor`](#unchecked-comment-actor-and-unchecked-label-actor), in the job's `if` or a step's `if`, and
-it accepts a job that the author check or an output check satisfies on every event that can start it:
+- `gh pr merge --auto` and `gh pr merge --admin` in a `run` step
+  ([`--auto`](https://github.com/cli/cli/blob/3d5a9e355a837f2f5ee78d7484c118cc1342ad1a/pkg/cmd/pr/merge/merge.go#L182)
+  merges "only after necessary requirements are met";
+  [`--admin`](https://github.com/cli/cli/blob/3d5a9e355a837f2f5ee78d7484c118cc1342ad1a/pkg/cmd/pr/merge/merge.go#L174)
+  merges "a pull request that does not meet requirements");
+- [peter-evans/enable-pull-request-automerge](https://github.com/peter-evans/enable-pull-request-automerge/blob/dc1e82b3aec8baef67bbcaee0ede17f4009a8185/README.md#L5),
+  which enables auto-merge on a pull request;
+- [pascalgn/automerge-action](https://github.com/pascalgn/automerge-action/blob/7961b8b5eec56cc088c140b56d864285eabd3f67/README.md#L3),
+  but only when `MERGE_LABELS` is an empty string or lists only `!` labels. Its
+  [README](https://github.com/pascalgn/automerge-action/blob/7961b8b5eec56cc088c140b56d864285eabd3f67/README.md#L94)
+  says that an empty string merges all pull requests, and the unset default is the `automerge` label
+  ([README](https://github.com/pascalgn/automerge-action/blob/7961b8b5eec56cc088c140b56d864285eabd3f67/README.md#L81),
+  [lib/common.js](https://github.com/pascalgn/automerge-action/blob/7961b8b5eec56cc088c140b56d864285eabd3f67/lib/common.js#L157)).
+  A job with a label in `MERGE_LABELS` (the default `automerge`) is not reported. An expression in `MERGE_LABELS` is
+  not reported either.
 
-- a condition that compares `github.actor` or `github.triggering_actor` with a name, as in `github.actor ==
-  'dependabot[bot]'`;
-- a condition that compares `github.event.pull_request.user.login` or `github.event.pull_request.author_association`
-  with a value;
-- a condition on an output of a `dependabot/fetch-metadata` step, such as `steps.metadata.outputs.update-type`. That
-  action sets its outputs only for a pull request that Dependabot opened
-  ([README.md:96](https://github.com/dependabot/fetch-metadata/blob/c26ac18a957ab6ad103be488bafcca0f9c222a18/README.md#L96));
-- an `environment`, or a job that a `needs` gate checks, as in `unchecked-comment-actor`.
+**Which checks count.** A job, or one of its steps, is checked when its `if` on every event that can start it:
+
+- names the pull request's author: `github.event.pull_request.user.login` or
+  `github.event.pull_request.author_association`;
+- names a label: `github.event.label.name` or `github.event.pull_request.labels`;
+- names the head repository as this one: `github.event.pull_request.head.repo.full_name == github.repository`, or
+  `github.event.pull_request.head.repo.fork == false`. `github.head_ref` does not count, because a branch name says
+  nothing about who opened the pull request;
+- compares `github.actor` or `github.triggering_actor` with a name, as in `github.actor == 'dependabot[bot]'`;
+- or, the job sets an `environment`, reads a permission in a script, or uses a permission-checking action (the checks
+  that `unchecked-comment-actor` reads).
+
+Two more checks count for a job that starts on every event:
+
+- a step of `dependabot/fetch-metadata` before the merge that has no `if`, and does not set `continue-on-error: true`
+  or `skip-verification: true`. The action stops with "PR is not from Dependabot, nothing to do."
+  ([src/main.ts](https://github.com/dependabot/fetch-metadata/blob/c26ac18a957ab6ad103be488bafcca0f9c222a18/src/main.ts#L47));
+  `skip-verification: true` turns that check off, while `skip-commit-verification` does not;
+- a job that waits, with `needs`, for a job that has one of these checks. A skipped gate skips the jobs after it.
+
+A check that a condition puts on the merge step itself, such as `if:` on the step, counts the same way.
 
 **What the rule does not report.**
 
 - A job that opens its own pull request first, with `gh pr create` or
   [peter-evans/create-pull-request](https://github.com/peter-evans/create-pull-request/blob/197560e40247a4a511e4a792e6dbcfbcabd37b03/README.md#L5).
   Its pull request is not an outsider's.
-- A job that only `workflow_dispatch` or `schedule` starts. A maintainer starts the first by hand. The file cannot show
-  that a schedule merges only the repository's own pull requests, so the rule accepts it as the repository's own merge
-  run.
+- A job whose every event is trusted: `workflow_dispatch` (a maintainer starts it by hand), `schedule` (the repository
+  chose it), `push` (a writer pushed the commit), and `workflow_call` (the calling file decides, and this rule does not
+  read it). A job that also starts on `pull_request_target` is still checked for that event.
 - A check written in a script, such as `if [ "$ACTOR" = dependabot ]`. The rule reads conditions, not shell logic, so
-  such a job is reported, unless it looks up a collaborator's permission as `unchecked-comment-actor` does.
+  such a job is reported, unless it looks up a collaborator's permission.
 
 **Why pedantic.** The command is certain, but whether it merges someone else's pull request depends on the branch's
-protection, which the workflow does not show. `--auto` waits until the requirements are met, while `--admin` merges without them.
+protection, which the workflow does not show. `--auto` waits until the requirements are met, while `--admin` merges
+without them.
 
 **Why it matters.** OWASP asks to limit auto-merge rules to the smallest set of contexts, and to make sure that nobody
 can bypass them ([CICD-SEC-1, line
@@ -566,6 +584,7 @@ warning[unchecked-auto-merge]: job merges pull requests with `gh pr merge --auto
    |   ^^^^^ job `merge`
    |
    = help: Jobs that merge pull requests must check who opened them before they merge.
+   = note: taxonomy tag `pwn-request`
 ```
 
 Compliant: the same job with `if: github.event.pull_request.user.login == 'dependabot[bot]'`.

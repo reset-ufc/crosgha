@@ -47,18 +47,11 @@ const ACTOR_CONTEXTS: &[&str] = &[
     COMMENTER_ROLE,
 ];
 
-/// The author of the pull request and the author's role. A label or a comment is applied by someone
-/// else, so these contexts do not count for the label or comment rules, which use `ACTOR_CONTEXTS`.
-const PULL_REQUEST_AUTHOR: &[&str] = &[
-    "github.event.pull_request.user.login",
-    "github.event.pull_request.author_association",
-];
-
 /// Write scopes that comment bots need to answer any commenter, so they do not count as write access.
 const COMMENT_SCOPES: &[&str] = &["issues", "pull-requests", "discussions"];
 
 /// Lowercase text with its dots normalized and its whitespace removed, so one comparison has one form.
-fn compact(text: &str) -> String {
+pub(super) fn compact(text: &str) -> String {
     expression::dotted(&text.to_ascii_lowercase())
         .chars()
         .filter(|character| !character.is_whitespace())
@@ -67,7 +60,7 @@ fn compact(text: &str) -> String {
 
 /// Whether one `&&` operand affirmatively names the actor or the commenter's role: `== 'name'`, or
 /// `contains(<list>, <context>)`. A `!=` excludes one actor and checks nothing, so it does not count.
-fn names_actor(operand: &str, contexts: &[&str]) -> bool {
+pub(super) fn names_actor(operand: &str, contexts: &[&str]) -> bool {
     let operand = compact(operand);
     contexts.iter().any(|context| operand.contains(*context))
         && !operand.starts_with('!')
@@ -77,22 +70,17 @@ fn names_actor(operand: &str, contexts: &[&str]) -> bool {
             || (operand.contains("contains(") && operand.contains(['\'', '"'])))
 }
 
-/// Whether a condition holds only for a person the author named: every `||` alternative that can hold
-/// for `event` needs an operand that compares one of `contexts` with a name.
-fn checks_named(condition: &str, event: &str, contexts: &[&str]) -> bool {
+/// Whether a condition holds only for the people `matches` accepts: every `||` alternative that can
+/// hold for `event` needs an `&&` operand that `matches`.
+pub(super) fn checks_with(condition: &str, event: &str, matches: &dyn Fn(&str) -> bool) -> bool {
     expression::fallbacks(condition)
         .iter()
         .filter(|alternative| !never_runs_for(alternative, event))
         .all(|alternative| {
             expression::split_outside_groups(alternative, "&&")
                 .iter()
-                .any(|operand| names_actor(operand, contexts))
+                .any(|operand| matches(operand))
         })
-}
-
-/// Whether a condition holds only for the author of the pull request, which the auto-merge rule reads.
-pub(super) fn checks_author(condition: &str, event: &str) -> bool {
-    checks_named(condition, event, PULL_REQUEST_AUTHOR)
 }
 
 /// Whether a `uses` names an action that checks permissions, which the rule cannot read.
@@ -139,7 +127,9 @@ fn reads_commenter_role(text: &str) -> bool {
 pub(super) fn checks_job(job: &Job, event: &str) -> bool {
     let condition_checks = |condition: &Value| {
         condition.as_str().is_some_and(|text| {
-            checks_named(&expression::strip_delimiters(text), event, ACTOR_CONTEXTS)
+            checks_with(&expression::strip_delimiters(text), event, &|operand| {
+                names_actor(operand, ACTOR_CONTEXTS)
+            })
         })
     };
     let mut scripted = false;
@@ -157,7 +147,7 @@ pub(super) fn checks_job(job: &Job, event: &str) -> bool {
 }
 
 /// The jobs a job waits for, named by `needs`.
-fn needed<'a>(job: &Job<'a>) -> Vec<&'a str> {
+pub(super) fn needed<'a>(job: &Job<'a>) -> Vec<&'a str> {
     match job.get("needs") {
         Some(Value::String(name)) => vec![name.as_str()],
         Some(Value::Sequence(names)) => names.iter().filter_map(Value::as_str).collect(),
@@ -199,7 +189,7 @@ fn names_other_secret(text: &str) -> bool {
 
 /// Whether the job reads a named secret other than the automatic token, or inherits every secret.
 /// A workflow-level `env` reaches every job, so its secrets count too.
-fn reads_secret(workflow: &Workflow, job: &Job) -> bool {
+pub(super) fn reads_secret(workflow: &Workflow, job: &Job) -> bool {
     if job.get("secrets").and_then(Value::as_str) == Some("inherit") {
         return true;
     }

@@ -1,28 +1,33 @@
 name: Auto-merge
 on:
   pull_request_target:
-    types: [opened, labeled]
+    types: [opened]
   push:
     branches: [main]
-  workflow_dispatch:
+  workflow_call:
 permissions: {}
 jobs:
-  merge-others:
-    if: github.event.pull_request.user.login == 'dependabot[bot]'
+  pr-merge: # expect: unchecked-auto-merge
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - run: gh pr merge --auto --squash "$PR_URL"
+      - run: gh pr merge --admin --merge 42 "$PR_URL"
         env:
           GH_TOKEN: ${{ github.token }}
           PR_URL: ${{ github.event.pull_request.html_url }}
-  own-pull-request:
+  push-merge:
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - run: gh pr create --fill --base main
+      - run: gh pr merge --admin --merge 42
         env:
           GH_TOKEN: ${{ github.token }}
-      - run: gh pr merge --auto --squash
+  called-merge:
+    if: github.event_name == 'workflow_call'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --admin --merge 42
         env:
           GH_TOKEN: ${{ github.token }}

@@ -11,18 +11,30 @@ jobs:
     timeout-minutes: 10
     steps:
       - run: kubectl apply -f prod.yml
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
   kubectl-namespace: # expect: unprotected-deployment
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      - uses: aws-actions/configure-aws-credentials@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v4
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
       - run: kubectl -n prod --context prod-cluster apply -f prod.yml
   helm-upgrade: # expect: unprotected-deployment
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      id-token: write
+      contents: read
     steps:
-      - run: |
-          helm lint ./chart
-          helm upgrade --install web ./chart --namespace prod
+      - run: helm lint ./chart
+      - run: helm upgrade --install web ./chart --namespace prod
+  kubectl-self-hosted: # expect: unprotected-deployment
+    runs-on: [self-hosted, prod]
+    timeout-minutes: 10
+    steps:
+      - run: kubectl patch deployment web -p '{}'
   terraform-apply: # expect: unprotected-deployment
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -46,3 +58,146 @@ jobs:
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./public
+  wrangler-deploy: # expect: unprotected-deployment
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: cloudflare/wrangler-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+  wrangler-pages-deploy: # expect: unprotected-deployment
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: cloudflare/wrangler-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          command: pages deploy dist
+  wrangler-whoami:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: cloudflare/wrangler-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          command: whoami
+  kubectl-no-access:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: kubectl apply -f prod.yml
+  kubectl-dry-run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: kubectl apply --dry-run=server -f prod.yml
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  helm-dry-run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: helm upgrade --install web ./chart --dry-run
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  kind-local:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: kind create cluster
+      - run: kubectl apply -f deploy.yml
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  minikube-local:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: minikube start
+      - run: helm upgrade --install web ./chart
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  k3d-local:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: k3d cluster create ci
+      - run: kubectl apply -f deploy.yml
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  kind-action-local:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: helm/kind-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - run: kubectl apply -f deploy.yml
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  container-tools-local:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: container-tools/kind-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - run: helm install web ./chart
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  setup-kind-local:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: engineerd/setup-kind@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - run: kubectl apply -f deploy.yml
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  setup-minikube-local:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: medyagh/setup-minikube@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - run: kubectl apply -f deploy.yml
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  k3d-action-local:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: AbsaOSS/k3d-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - run: kubectl apply -f deploy.yml
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  named:
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: kubectl apply -f prod.yml
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  expression:
+    environment: ${{ inputs.environment }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: terraform apply -auto-approve
+  mapping:
+    environment:
+      name: production
+      url: https://example.com
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
+  empty-environment: # expect: unprotected-deployment
+    environment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: terraform apply -auto-approve
+  read-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: kubectl get pods -n prod
+      - run: terraform plan -out=tfplan
+      - run: helm lint ./chart
+  # A reusable workflow call has no steps, so the called workflow is checked in its own file.
+  called:
+    uses: ./.github/workflows/deploy.yml
+    secrets: inherit

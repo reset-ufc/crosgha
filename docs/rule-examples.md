@@ -2017,15 +2017,213 @@ jobs:
       - uses: peter-evans/enable-pull-request-automerge@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v3
         with:
           pull-request-number: ${{ github.event.pull_request.number }}
-  label-action: # expect: unchecked-auto-merge
+  pascalgn-empty-labels: # expect: unchecked-auto-merge
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: pascalgn/automerge-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v0.16.4
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MERGE_LABELS: ""
+  # An `||` alternative that names nobody lets every pull request through.
+  or-alternative: # expect: unchecked-auto-merge
+    if: github.actor == 'dependabot[bot]' || contains(github.event.pull_request.title, 'deps')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  # `!=` excludes one person and checks no one else.
+  inequality: # expect: unchecked-auto-merge
+    if: github.actor != 'alice'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  # A condition on the title is not a condition on the author.
+  title-only: # expect: unchecked-auto-merge
+    if: contains(github.event.pull_request.title, '[auto]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  fetch-skip-verification: # expect: unchecked-auto-merge
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - id: metadata
+        uses: dependabot/fetch-metadata@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v3
+        with:
+          skip-verification: true
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  fetch-continue-on-error: # expect: unchecked-auto-merge
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - id: metadata
+        uses: dependabot/fetch-metadata@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v3
+        continue-on-error: true
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  gate-open:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: echo gate
+  # The gate does not check who opened the pull request, so the merge after it is reported.
+  merge-after-gate-open: # expect: unchecked-auto-merge
+    needs: gate-open
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  # Guards: each condition names the author, the label, or the head repository, and a fetch step stops the job.
+  dependabot-actor:
+    if: github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  dependabot-author:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  member-author:
+    if: github.event.pull_request.author_association == 'MEMBER'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  label-guard:
+    if: github.event.label.name == 'automerge'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  own-repository:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  not-fork:
+    if: github.event.pull_request.head.repo.fork == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  fetch-guard:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       pull-requests: write
     steps:
+      - id: metadata
+        uses: dependabot/fetch-metadata@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v3
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  fetch-skip-commit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pull-requests: write
+    steps:
+      - id: metadata
+        uses: dependabot/fetch-metadata@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v3
+        with:
+          skip-commit-verification: true
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  gate-guarded:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pull-requests: write
+    steps:
+      - id: metadata
+        uses: dependabot/fetch-metadata@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v3
+  merge-after-gate-guarded:
+    needs: gate-guarded
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  pascalgn-default-labels:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
       - uses: pascalgn/automerge-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v0.16.4
         env:
           GITHUB_TOKEN: ${{ github.token }}
+  pascalgn-required-label:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: pascalgn/automerge-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v0.16.4
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MERGE_LABELS: automerge
+  own-pull-request:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr create --fill --base main
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: gh pr merge --auto --squash
+        env:
+          GH_TOKEN: ${{ github.token }}
+  read-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr view "$PR_URL" --json state
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
 ```
 
 **Compliant**
@@ -2071,16 +2269,205 @@ jobs:
       - uses: peter-evans/enable-pull-request-automerge@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v3
         with:
           pull-request-number: ${{ github.event.pull_request.number }}
-  label-action:
+  pascalgn-empty-labels:
     if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: pascalgn/automerge-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v0.16.4
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MERGE_LABELS: automerge
+  or-alternative:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  inequality:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  title-only:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  fetch-skip-verification:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - id: metadata
+        uses: dependabot/fetch-metadata@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v3
+        with:
+          skip-verification: false
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  fetch-continue-on-error:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - id: metadata
+        uses: dependabot/fetch-metadata@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v3
+        continue-on-error: false
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  gate-open:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: echo gate
+  merge-after-gate-open:
+    needs: gate-open
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  dependabot-actor:
+    if: github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  dependabot-author:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  member-author:
+    if: github.event.pull_request.author_association == 'MEMBER'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  label-guard:
+    if: github.event.label.name == 'automerge'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  own-repository:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  not-fork:
+    if: github.event.pull_request.head.repo.fork == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  fetch-guard:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       pull-requests: write
     steps:
+      - id: metadata
+        uses: dependabot/fetch-metadata@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v3
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  fetch-skip-commit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pull-requests: write
+    steps:
+      - id: metadata
+        uses: dependabot/fetch-metadata@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v3
+        with:
+          skip-commit-verification: true
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  gate-guarded:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pull-requests: write
+    steps:
+      - id: metadata
+        uses: dependabot/fetch-metadata@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v3
+  merge-after-gate-guarded:
+    needs: gate-guarded
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  pascalgn-default-labels:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
       - uses: pascalgn/automerge-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v0.16.4
         env:
           GITHUB_TOKEN: ${{ github.token }}
+  pascalgn-required-label:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: pascalgn/automerge-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v0.16.4
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MERGE_LABELS: automerge
+  own-pull-request:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr create --fill --base main
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: gh pr merge --auto --squash
+        env:
+          GH_TOKEN: ${{ github.token }}
   read-only:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -4085,18 +4472,30 @@ jobs:
     timeout-minutes: 10
     steps:
       - run: kubectl apply -f prod.yml
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
   kubectl-namespace: # expect: unprotected-deployment
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      - uses: aws-actions/configure-aws-credentials@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v4
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
       - run: kubectl -n prod --context prod-cluster apply -f prod.yml
   helm-upgrade: # expect: unprotected-deployment
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      id-token: write
+      contents: read
     steps:
-      - run: |
-          helm lint ./chart
-          helm upgrade --install web ./chart --namespace prod
+      - run: helm lint ./chart
+      - run: helm upgrade --install web ./chart --namespace prod
+  kubectl-self-hosted: # expect: unprotected-deployment
+    runs-on: [self-hosted, prod]
+    timeout-minutes: 10
+    steps:
+      - run: kubectl patch deployment web -p '{}'
   terraform-apply: # expect: unprotected-deployment
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -4120,6 +4519,149 @@ jobs:
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./public
+  wrangler-deploy: # expect: unprotected-deployment
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: cloudflare/wrangler-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+  wrangler-pages-deploy: # expect: unprotected-deployment
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: cloudflare/wrangler-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          command: pages deploy dist
+  wrangler-whoami:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: cloudflare/wrangler-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          command: whoami
+  kubectl-no-access:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: kubectl apply -f prod.yml
+  kubectl-dry-run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: kubectl apply --dry-run=server -f prod.yml
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  helm-dry-run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: helm upgrade --install web ./chart --dry-run
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  kind-local:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: kind create cluster
+      - run: kubectl apply -f deploy.yml
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  minikube-local:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: minikube start
+      - run: helm upgrade --install web ./chart
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  k3d-local:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: k3d cluster create ci
+      - run: kubectl apply -f deploy.yml
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  kind-action-local:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: helm/kind-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - run: kubectl apply -f deploy.yml
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  container-tools-local:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: container-tools/kind-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - run: helm install web ./chart
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  setup-kind-local:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: engineerd/setup-kind@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - run: kubectl apply -f deploy.yml
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  setup-minikube-local:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: medyagh/setup-minikube@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - run: kubectl apply -f deploy.yml
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  k3d-action-local:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: AbsaOSS/k3d-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - run: kubectl apply -f deploy.yml
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  named:
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: kubectl apply -f prod.yml
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  expression:
+    environment: ${{ inputs.environment }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: terraform apply -auto-approve
+  mapping:
+    environment:
+      name: production
+      url: https://example.com
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
+  empty-environment: # expect: unprotected-deployment
+    environment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: terraform apply -auto-approve
+  read-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: kubectl get pods -n prod
+      - run: terraform plan -out=tfplan
+      - run: helm lint ./chart
+  # A reusable workflow call has no steps, so the called workflow is checked in its own file.
+  called:
+    uses: ./.github/workflows/deploy.yml
+    secrets: inherit
 ```
 
 **Compliant**
@@ -4141,20 +4683,33 @@ jobs:
     timeout-minutes: 10
     steps:
       - run: kubectl apply -f prod.yml
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
   kubectl-namespace:
     environment: production
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      - uses: aws-actions/configure-aws-credentials@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v4
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
       - run: kubectl -n prod --context prod-cluster apply -f prod.yml
   helm-upgrade:
     environment: production
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      id-token: write
+      contents: read
     steps:
-      - run: |
-          helm lint ./chart
-          helm upgrade --install web ./chart --namespace prod
+      - run: helm lint ./chart
+      - run: helm upgrade --install web ./chart --namespace prod
+  kubectl-self-hosted:
+    environment: production
+    runs-on: [self-hosted, prod]
+    timeout-minutes: 10
+    steps:
+      - run: kubectl patch deployment web -p '{}'
   terraform-apply:
     environment: production
     runs-on: ubuntu-24.04
@@ -4168,7 +4723,7 @@ jobs:
     steps:
       - run: sam deploy --no-confirm-changeset
   pages:
-    environment: github-pages
+    environment: production
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -4182,6 +4737,140 @@ jobs:
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./public
+  wrangler-deploy:
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: cloudflare/wrangler-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+  wrangler-pages-deploy:
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: cloudflare/wrangler-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          command: pages deploy dist
+  wrangler-whoami:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: cloudflare/wrangler-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          command: whoami
+  kubectl-no-access:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: kubectl apply -f prod.yml
+  kubectl-dry-run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: kubectl apply --dry-run=server -f prod.yml
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  helm-dry-run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: helm upgrade --install web ./chart --dry-run
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  kind-local:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: kind create cluster
+      - run: kubectl apply -f deploy.yml
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  minikube-local:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: minikube start
+      - run: helm upgrade --install web ./chart
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  k3d-local:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: k3d cluster create ci
+      - run: kubectl apply -f deploy.yml
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  kind-action-local:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: helm/kind-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - run: kubectl apply -f deploy.yml
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  container-tools-local:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: container-tools/kind-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - run: helm install web ./chart
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  setup-kind-local:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: engineerd/setup-kind@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - run: kubectl apply -f deploy.yml
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  setup-minikube-local:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: medyagh/setup-minikube@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - run: kubectl apply -f deploy.yml
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  k3d-action-local:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: AbsaOSS/k3d-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - run: kubectl apply -f deploy.yml
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  named:
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: kubectl apply -f prod.yml
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  expression:
+    environment: ${{ inputs.environment }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: terraform apply -auto-approve
+  mapping:
+    environment:
+      name: production
+      url: https://example.com
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
+  empty-environment:
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: terraform apply -auto-approve
   read-only:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

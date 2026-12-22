@@ -4,6 +4,8 @@
 //! required reviewers of an environment only by naming it
 //! (deployments-and-environments.md at 3307f9dad9f9392d39c84fdb612f0c4046bbcc41, lines 24-28).
 
+use yaml_serde::Value;
+
 use super::shell::{self, Program, Spec};
 use super::{Finding, Rule, common, trigger_actor};
 use crate::policy::{Persona, Severity};
@@ -26,7 +28,6 @@ const DEPLOY_ACTIONS: &[&str] = &[
     "aws-actions/amazon-ecs-deploy-task-definition",
     "Azure/webapps-deploy",
     "burnett01/rsync-deployments",
-    "cloudflare/wrangler-action",
     "google-github-actions/deploy-cloudrun",
     "JamesIves/github-pages-deploy-action",
     "peaceiris/actions-gh-pages",
@@ -57,8 +58,82 @@ const HELM: Spec = Spec {
     ],
 };
 
-/// Actions whose documentation says that they start a Kubernetes cluster on the runner.
-const LOCAL_CLUSTER_ACTIONS: &[&str] = &["helm/kind-action", "container-tools/kind-action"];
+/// Actions whose documentation says that they start a Kubernetes cluster on the runner:
+/// helm/kind-action (README line 5), container-tools/kind-action (line 5), engineerd/setup-kind (line 3),
+/// medyagh/setup-minikube (line 10, `start minikube`), and AbsaOSS/k3d-action (line 3).
+const LOCAL_CLUSTER_ACTIONS: &[&str] = &[
+    "helm/kind-action",
+    "container-tools/kind-action",
+    "engineerd/setup-kind",
+    "medyagh/setup-minikube",
+    "AbsaOSS/k3d-action",
+];
+
+/// Actions whose documentation says that they log in to a cloud, so the job reaches the clusters of that
+/// cloud: aws-actions/configure-aws-credentials (README line 3), Azure/login (line 1), and
+/// google-github-actions/auth (line 3).
+const CLOUD_LOGIN_ACTIONS: &[&str] = &[
+    "aws-actions/configure-aws-credentials",
+    "Azure/login",
+    "google-github-actions/auth",
+];
+
+/// Whether `value` grants the `id-token` scope with write access, as a mapping entry or `write-all`.
+fn grants_id_token(value: &Value) -> bool {
+    match value {
+        Value::String(scope) => scope == "write-all",
+        Value::Mapping(scopes) => scopes
+            .get("id-token")
+            .is_some_and(|access| access.as_str() == Some("write")),
+        _ => false,
+    }
+}
+
+/// Whether the job shows that its `kubectl` and `helm` commands reach a cluster that is not local:
+/// a named secret other than the automatic token (`trigger_actor::reads_secret`), a cloud login step,
+/// an `id-token` with write access, or a self-hosted runner. A cluster the file does not name is not
+/// shown, so its commands are not reported without one of these.
+fn reaches_cluster(workflow: &Workflow, job: &common::Job, steps: &[common::Step]) -> bool {
+    let self_hosted = match job.get("runs-on") {
+        Some(Value::String(label)) => label == "self-hosted",
+        Some(Value::Sequence(labels)) => labels
+            .iter()
+            .any(|label| label.as_str() == Some("self-hosted")),
+        _ => false,
+    };
+    let id_token = job
+        .get("permissions")
+        .or_else(|| workflow.value.get("permissions"))
+        .is_some_and(grants_id_token);
+    trigger_actor::reads_secret(workflow, job)
+        || steps.iter().any(|step| {
+            CLOUD_LOGIN_ACTIONS
+                .iter()
+                .any(|action| step.uses_action(action))
+        })
+        || id_token
+        || self_hosted
+}
+
+/// Whether a `cloudflare/wrangler-action` step deploys: its `command` input is `deploy`, `pages deploy`, or
+/// `versions deploy` on some line, or the input is missing (the default is `deploy`,
+/// cloudflare/wrangler-action action.yml at a17640ae5ec0d99c8c75e908aa69f5519037cd4e, line 39). An expression
+/// is unknown, so it does not count.
+fn wrangler_deploys(step: &common::Step) -> bool {
+    if !step.uses_action("cloudflare/wrangler-action") {
+        return false;
+    }
+    match step.input_str("command") {
+        None | Some("") => true,
+        Some(text) if text.contains("${{") => false,
+        Some(text) => text.lines().any(|line| {
+            matches!(
+                line.split_whitespace().collect::<Vec<_>>().as_slice(),
+                ["deploy", ..] | ["pages", "deploy", ..] | ["versions", "deploy", ..]
+            )
+        }),
+    }
+}
 
 /// Options that make a command print its change instead of making it.
 const PREVIEW_FLAGS: &[&str] = &["--dry-run"];
@@ -103,7 +178,7 @@ fn creates_local_cluster(program: &Program) -> bool {
 }
 
 /// The first deployment in a job's steps, named as a deploy action or as a command, or `None`.
-fn first_deployment(steps: &[common::Step], local: bool) -> Option<String> {
+fn first_deployment(steps: &[common::Step], local: bool, reaches: bool) -> Option<String> {
     steps.iter().find_map(|step| {
         if let Some(action) = DEPLOY_ACTIONS
             .iter()
@@ -112,6 +187,9 @@ fn first_deployment(steps: &[common::Step], local: bool) -> Option<String> {
         {
             return Some(format!("`{action}`"));
         }
+        if wrangler_deploys(step) {
+            return Some("`cloudflare/wrangler-action`".to_owned());
+        }
         let script = step.run()?;
         shell::commands(script)
             .iter()
@@ -119,7 +197,7 @@ fn first_deployment(steps: &[common::Step], local: bool) -> Option<String> {
             .find_map(|program| {
                 let command = deploy_command(&program)?;
                 let kube = matches!(program.name, "kubectl" | "helm");
-                (!(kube && local)).then(|| format!("`{command}`"))
+                (!kube || (reaches && !local)).then(|| format!("`{command}`"))
             })
     })
 }
@@ -152,7 +230,8 @@ pub fn detect(workflow: &Workflow) -> Result<Vec<Finding>, String> {
                         .any(|program| creates_local_cluster(&program))
                 })
         });
-        if let Some(deployment) = first_deployment(&steps, local) {
+        let reaches = reaches_cluster(workflow, &job, &steps);
+        if let Some(deployment) = first_deployment(&steps, local, reaches) {
             findings.push(common::finding(
                 workflow,
                 &RULE,
