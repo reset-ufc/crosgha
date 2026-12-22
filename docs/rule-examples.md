@@ -254,7 +254,7 @@ jobs:
 
 ## `unfrozen-install`
 
-Installs must read the lock file as it is, without rewriting it.
+Installs must fail on a lock file that does not match the manifest, not accept it.
 
 **Non-compliant**
 
@@ -275,8 +275,12 @@ jobs:
       - run: npm --prefix ./tools install # expect: unfrozen-install
       - run: npm install --workspace packages/app # expect: unfrozen-install
       - run: npm install > install.log # expect: unfrozen-install
+      - run: npm install --no-save # expect: unfrozen-install
       - run: pnpm install --no-frozen-lockfile # expect: unfrozen-install
       - run: pnpm i --no-frozen-lockfile --filter web # expect: unfrozen-install
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm install
+      - run: yarn install
       - run: npm ci
       - run: npm install-clean
       - run: npm install -g
@@ -287,21 +291,110 @@ jobs:
       - run: npm install "$PACKAGE_SPEC"
       - run: npm install ${{ inputs.package }}
       - run: npm install --package-lock-only
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm install
-      - run: yarn install
-  release:
+  bun:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: bun install # expect: unfrozen-install
+      - run: bun install --dry-run # expect: unfrozen-install
+      - run: bun install --frozen-lockfile
+      - run: bun install --production
+      - run: bun ci
+      - run: bun install react
+      - run: bun install -g cowsay
+      - run: bun install --lockfile-only
+  uv:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: uv sync # expect: unfrozen-install
+      - run: uv sync --python 3.12 # expect: unfrozen-install
+      - run: uv sync --no-locked # expect: unfrozen-install
+      - run: uv sync --locked
+      - run: uv sync --frozen
+      - run: uv pip sync requirements.txt
+  pipenv:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: pipenv install # expect: unfrozen-install
+      - run: pipenv install --ignore-pipfile # expect: unfrozen-install
+      - run: pipenv install --deploy
+      - run: pipenv install --skip-lock
+      - run: pipenv sync
+      - run: pipenv install requests
+      - run: pipenv install -r requirements.txt
+  env-unset-by-value:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      UV_LOCKED: "0"
+    steps:
+      - run: uv sync # expect: unfrozen-install
+  env-set-in-job:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      UV_LOCKED: "1"
+    steps:
+      - run: uv sync
+  env-set-in-step:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: uv sync
+        env:
+          UV_FROZEN: "1"
+  env-no-override:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      UV_LOCKED: "1"
+    steps:
+      - run: uv sync --no-locked --no-frozen # expect: unfrozen-install
+  env-expression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PIPENV_SKIP_LOCK: ${{ vars.SKIP_LOCK }}
+    steps:
+      - run: pipenv install
+  env-written-to-github-env:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: echo "UV_LOCKED=1" >> "${GITHUB_ENV}"
+      - run: uv sync
+  commits-with-git:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - run: npm install
       - run: git commit -am "Update lock file"
-  refresh:
+  opens-pull-request:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - run: npm install
       - uses: peter-evans/create-pull-request@v7
+  commits-with-git-auto-commit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: npm install
+      - uses: stefanzweifel/git-auto-commit-action@v5
+  commits-with-add-and-commit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: npm install
+      - uses: EndBug/add-and-commit@v9
+  other-owner-same-name:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: npm install # expect: unfrozen-install
+      - uses: acme/git-auto-commit-action@v5
 ```
 
 **Compliant**
@@ -322,9 +415,13 @@ jobs:
       - run: npm ci --omit=dev
       - run: npm --prefix ./tools ci
       - run: npm ci
-      - run: npm ci > install.log
+      - run: npm ci
+      - run: npm ci
       - run: pnpm install --frozen-lockfile
       - run: pnpm i --frozen-lockfile --filter web
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm install
+      - run: yarn install
       - run: npm ci
       - run: npm install-clean
       - run: npm install -g
@@ -335,21 +432,110 @@ jobs:
       - run: npm install "$PACKAGE_SPEC"
       - run: npm install ${{ inputs.package }}
       - run: npm install --package-lock-only
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm install
-      - run: yarn install
-  release:
+  bun:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: bun ci
+      - run: bun ci
+      - run: bun install --frozen-lockfile
+      - run: bun install --production
+      - run: bun ci
+      - run: bun install react
+      - run: bun install -g cowsay
+      - run: bun install --lockfile-only
+  uv:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: uv sync --locked
+      - run: uv sync --python 3.12 --locked
+      - run: uv sync --locked
+      - run: uv sync --locked
+      - run: uv sync --frozen
+      - run: uv pip sync requirements.txt
+  pipenv:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: pipenv install --deploy
+      - run: pipenv install --deploy
+      - run: pipenv install --deploy
+      - run: pipenv install --skip-lock
+      - run: pipenv sync
+      - run: pipenv install requests
+      - run: pipenv install -r requirements.txt
+  env-unset-by-value:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      UV_LOCKED: "1"
+    steps:
+      - run: uv sync
+  env-set-in-job:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      UV_LOCKED: "1"
+    steps:
+      - run: uv sync
+  env-set-in-step:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: uv sync
+        env:
+          UV_FROZEN: "1"
+  env-no-override:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      UV_LOCKED: "1"
+    steps:
+      - run: uv sync --locked --no-frozen
+  env-expression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PIPENV_SKIP_LOCK: ${{ vars.SKIP_LOCK }}
+    steps:
+      - run: pipenv install
+  env-written-to-github-env:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: echo "UV_LOCKED=1" >> "${GITHUB_ENV}"
+      - run: uv sync
+  commits-with-git:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - run: npm install
       - run: git commit -am "Update lock file"
-  refresh:
+  opens-pull-request:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - run: npm install
       - uses: peter-evans/create-pull-request@v7
+  commits-with-git-auto-commit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: npm install
+      - uses: stefanzweifel/git-auto-commit-action@v5
+  commits-with-add-and-commit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: npm install
+      - uses: EndBug/add-and-commit@v9
+  other-owner-same-name:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: npm ci
+      - uses: acme/git-auto-commit-action@v5
 ```
 
 ## `unverified-remote-script`
@@ -2188,6 +2374,790 @@ jobs:
       - run: echo 'Publish fixture'
   reuse:
     uses: ./.github/workflows/reusable.yml
+```
+
+## `oidc-missing-permission`
+
+A step that needs an OIDC token or an attestation needs its scopes in the job's permissions.
+
+**Non-compliant**
+
+`tests/fixtures/rules/oidc-missing-permission.before.yml`
+
+```yaml
+name: OIDC missing permission
+on: [push]
+jobs:
+  aws-without-grant:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6 # expect: oidc-missing-permission
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-empty-block:
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6 # expect: oidc-missing-permission
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-read-all:
+    runs-on: ubuntu-24.04
+    permissions: read-all
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6 # expect: oidc-missing-permission
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-write-all:
+    runs-on: ubuntu-24.04
+    permissions: write-all
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-chaining:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          role-chaining: true
+          aws-region: us-east-1
+  aws-token-file:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          web-identity-token-file: /tmp/token
+          aws-region: us-east-1
+  aws-mode-from-expression:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          role-chaining: ${{ inputs.chain }}
+          aws-region: us-east-1
+  aws-static-keys:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-east-1
+  google-without-grant:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: google-github-actions/auth@v3 # expect: oidc-missing-permission
+        with:
+          workload_identity_provider: projects/1/locations/global/workloadIdentityPools/p/providers/g
+          service_account: deploy@example.iam.gserviceaccount.com
+  google-key-file:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: google-github-actions/auth@v3
+        with:
+          credentials_json: ${{ secrets.GOOGLE_CREDENTIALS }}
+  azure-without-grant:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: azure/login@v3 # expect: oidc-missing-permission
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+  azure-creds:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: azure/login@v3
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+  pypi-without-grant:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: pypa/gh-action-pypi-publish@release/v1 # expect: oidc-missing-permission
+  pypi-with-password:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_API_TOKEN }}
+  vault-jwt:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: hashicorp/vault-action@v3 # expect: oidc-missing-permission
+        with:
+          method: jwt
+          url: https://vault.example.com:8200
+          role: deploy
+  vault-private-key:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: hashicorp/vault-action@v3
+        with:
+          method: jwt
+          role: deploy
+          jwtPrivateKey: ${{ secrets.JWT_PRIVATE_KEY }}
+  vault-approle:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: hashicorp/vault-action@v3
+        with:
+          method: approle
+          roleId: ${{ secrets.VAULT_ROLE_ID }}
+          secretId: ${{ secrets.VAULT_SECRET_ID }}
+  attest-without-attestations:
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/attest-build-provenance@v4 # expect: oidc-missing-permission
+        with:
+          subject-path: dist/app
+  attest-without-grant:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/attest@v4 # expect: oidc-missing-permission
+        with:
+          subject-path: dist/app
+  attest-granted:
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+      contents: read
+      attestations: write
+    steps:
+      - uses: actions/attest@v4
+        with:
+          subject-path: dist/app
+  sbom-without-grant:
+    runs-on: ubuntu-24.04
+    permissions:
+      attestations: write
+      contents: read
+    steps:
+      - uses: actions/attest-sbom@v4 # expect: oidc-missing-permission
+        with:
+          subject-path: dist/app
+          sbom-path: sbom.json
+  pages-without-grant:
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+    steps:
+      - uses: actions/deploy-pages@v4 # expect: oidc-missing-permission
+  pages-granted:
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/deploy-pages@v4
+  no-permissions-anywhere:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  reusable-call:
+    uses: ./.github/workflows/deploy.yml
+    permissions:
+      contents: read
+  aws-self-hosted-runner:
+    runs-on: self-hosted
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-custom-label:
+    runs-on: [self-hosted, linux]
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-runner-expression:
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-job-env-token-file:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      AWS_WEB_IDENTITY_TOKEN_FILE: /tmp/token
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-step-env-role-chaining:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        env:
+          ROLE_CHAINING: "true"
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-earlier-run-sets-key:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - run: echo "AWS_ACCESS_KEY_ID=${{ secrets.AWS_ACCESS_KEY_ID }}" >> "${GITHUB_ENV}"
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-second-step-of-job:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6 # expect: oidc-missing-permission
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+```
+
+**Compliant**
+
+`tests/fixtures/rules/oidc-missing-permission.clean.yml`
+
+```yaml
+name: OIDC missing permission
+on: [push]
+jobs:
+  aws-without-grant:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-empty-block:
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-read-all:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-write-all:
+    runs-on: ubuntu-24.04
+    permissions: write-all
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-chaining:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          role-chaining: true
+          aws-region: us-east-1
+  aws-token-file:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          web-identity-token-file: /tmp/token
+          aws-region: us-east-1
+  aws-mode-from-expression:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          role-chaining: ${{ inputs.chain }}
+          aws-region: us-east-1
+  aws-static-keys:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-east-1
+  google-without-grant:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/1/locations/global/workloadIdentityPools/p/providers/g
+          service_account: deploy@example.iam.gserviceaccount.com
+  google-key-file:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: google-github-actions/auth@v3
+        with:
+          credentials_json: ${{ secrets.GOOGLE_CREDENTIALS }}
+  azure-without-grant:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+  azure-creds:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: azure/login@v3
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+  pypi-without-grant:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: pypa/gh-action-pypi-publish@release/v1
+  pypi-with-password:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_API_TOKEN }}
+  vault-jwt:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: hashicorp/vault-action@v3
+        with:
+          method: jwt
+          url: https://vault.example.com:8200
+          role: deploy
+  vault-private-key:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: hashicorp/vault-action@v3
+        with:
+          method: jwt
+          role: deploy
+          jwtPrivateKey: ${{ secrets.JWT_PRIVATE_KEY }}
+  vault-approle:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: hashicorp/vault-action@v3
+        with:
+          method: approle
+          roleId: ${{ secrets.VAULT_ROLE_ID }}
+          secretId: ${{ secrets.VAULT_SECRET_ID }}
+  attest-without-attestations:
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+      contents: read
+      attestations: write
+    steps:
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dist/app
+  attest-without-grant:
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+      contents: read
+      attestations: write
+    steps:
+      - uses: actions/attest@v4
+        with:
+          subject-path: dist/app
+  attest-granted:
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+      contents: read
+      attestations: write
+    steps:
+      - uses: actions/attest@v4
+        with:
+          subject-path: dist/app
+  sbom-without-grant:
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+      attestations: write
+      contents: read
+    steps:
+      - uses: actions/attest-sbom@v4
+        with:
+          subject-path: dist/app
+          sbom-path: sbom.json
+  pages-without-grant:
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/deploy-pages@v4
+  pages-granted:
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/deploy-pages@v4
+  no-permissions-anywhere:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  reusable-call:
+    uses: ./.github/workflows/deploy.yml
+    permissions:
+      contents: read
+  aws-self-hosted-runner:
+    runs-on: self-hosted
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-custom-label:
+    runs-on: [self-hosted, linux]
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-runner-expression:
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-job-env-token-file:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      AWS_WEB_IDENTITY_TOKEN_FILE: /tmp/token
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-step-env-role-chaining:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        env:
+          ROLE_CHAINING: "true"
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-earlier-run-sets-key:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - run: echo "AWS_ACCESS_KEY_ID=${{ secrets.AWS_ACCESS_KEY_ID }}" >> "${GITHUB_ENV}"
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  aws-second-step-of-job:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+```
+
+## `long-lived-cloud-keys`
+
+A cloud login should use OIDC instead of a long-lived key stored in `secrets`.
+
+**Non-compliant**
+
+`tests/fixtures/rules/long-lived-cloud-keys.before.yml`
+
+```yaml
+name: Long-lived cloud keys
+on: [push]
+jobs:
+  aws-keys:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }} # expect: long-lived-cloud-keys
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-east-1
+  aws-secret-only:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }} # expect: long-lived-cloud-keys
+          aws-region: us-east-1
+  google-key-file:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: google-github-actions/auth@v3
+        with:
+          credentials_json: ${{ secrets.GOOGLE_CREDENTIALS }} # expect: long-lived-cloud-keys
+  azure-creds:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: azure/login@v3
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }} # expect: long-lived-cloud-keys
+  aws-oidc:
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          aws-region: us-east-1
+  aws-keys-from-vars:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-access-key-id: ${{ vars.AWS_ACCESS_KEY_ID }}
+          aws-region: us-east-1
+  google-wif:
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+    steps:
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/1/locations/global/workloadIdentityPools/p/providers/g
+  aws-session-token:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-access-key-id: ${{ secrets.AWS_TEMP_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_TEMP_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_TEMP_SESSION_TOKEN }}
+          aws-region: us-east-1
+```
+
+**Compliant**
+
+`tests/fixtures/rules/long-lived-cloud-keys.clean.yml`
+
+```yaml
+name: Long-lived cloud keys
+on: [push]
+jobs:
+  aws-keys:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          aws-region: us-east-1
+  aws-secret-only:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          aws-region: us-east-1
+  google-key-file:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/1/locations/global/workloadIdentityPools/p/providers/g
+          service_account: deploy@example.iam.gserviceaccount.com
+  azure-creds:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+  aws-oidc:
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          aws-region: us-east-1
+  aws-keys-from-vars:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-access-key-id: ${{ vars.AWS_ACCESS_KEY_ID }}
+          aws-region: us-east-1
+  google-wif:
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+    steps:
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/1/locations/global/workloadIdentityPools/p/providers/g
+  aws-session-token:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-access-key-id: ${{ secrets.AWS_TEMP_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_TEMP_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_TEMP_SESSION_TOKEN }}
+          aws-region: us-east-1
 ```
 
 ## `secrets-exposure`

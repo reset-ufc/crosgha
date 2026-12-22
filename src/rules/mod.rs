@@ -293,6 +293,16 @@ const REGISTRY: &[(&Rule, Detect, Reads)] = &[
         token_permissions::detect,
         Reads::Workflow,
     ),
+    (
+        &token_permissions::OIDC_MISSING,
+        token_permissions::oidc_missing,
+        Reads::Workflow,
+    ),
+    (
+        &token_permissions::CLOUD_KEYS,
+        token_permissions::cloud_keys,
+        Reads::Workflow,
+    ),
     // Composite steps cannot read `secrets` at all (no step key of `action-v1.0.json` lists the
     // context, actions/languageservices at 4043eda158e16579cc5fb1b0b07a4bce2a76f0b5).
     (
