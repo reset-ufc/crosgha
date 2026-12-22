@@ -485,6 +485,124 @@ does not count. `--fix` does not rewrite it, because only the author knows who m
 All fixtures for these rules: [examples](../rule-examples.md#unchecked-comment-actor) and
 [examples](../rule-examples.md#unchecked-label-actor).
 
+## `unchecked-auto-merge`
+
+A job that merges a pull request must check who opened it, or merge only the pull requests that the job opened itself.
+
+| Severity | Persona | Scope | Fix | Equivalent in |
+|---|---|---|---|---|
+| warning | pedantic | workflow | none | none |
+
+**What the rule reports.** A job that merges pull requests with no check of who opened them. These merge, or enable
+merging:
+
+- `gh pr merge --auto` and `gh pr merge --admin` in a `run` step
+  ([`--auto`](https://github.com/cli/cli/blob/3d5a9e355a837f2f5ee78d7484c118cc1342ad1a/pkg/cmd/pr/merge/merge.go#L182)
+  merges "only after necessary requirements are met";
+  [`--admin`](https://github.com/cli/cli/blob/3d5a9e355a837f2f5ee78d7484c118cc1342ad1a/pkg/cmd/pr/merge/merge.go#L174)
+  merges "a pull request that does not meet requirements");
+- [peter-evans/enable-pull-request-automerge](https://github.com/peter-evans/enable-pull-request-automerge/blob/dc1e82b3aec8baef67bbcaee0ede17f4009a8185/README.md#L5),
+  which enables auto-merge on a pull request;
+- [pascalgn/automerge-action](https://github.com/pascalgn/automerge-action/blob/7961b8b5eec56cc088c140b56d864285eabd3f67/README.md#L3),
+  but only when `MERGE_LABELS` is an empty string or lists only `!` labels. Its
+  [README](https://github.com/pascalgn/automerge-action/blob/7961b8b5eec56cc088c140b56d864285eabd3f67/README.md#L94)
+  says that an empty string merges all pull requests, and the unset default is the `automerge` label
+  ([README](https://github.com/pascalgn/automerge-action/blob/7961b8b5eec56cc088c140b56d864285eabd3f67/README.md#L81),
+  [lib/common.js](https://github.com/pascalgn/automerge-action/blob/7961b8b5eec56cc088c140b56d864285eabd3f67/lib/common.js#L157)).
+  A job with a label in `MERGE_LABELS` (the default `automerge`) is not reported. An expression in `MERGE_LABELS` is
+  not reported either.
+
+**Which checks count.** A job, or one of its steps, is checked when its `if` on every event that can start it:
+
+- compares one person with a name, or with a value that the file does not show, such as `vars.BOT`: the pull request's
+  author (`github.event.pull_request.user.login` or `author_association`), the author of the issue or review, the person
+  who started the `workflow_run`, `github.actor`, or `github.triggering_actor`. `github.actor ==
+  github.event.pull_request.user.login` compares two people with each other, so it does not count;
+- names a label: `github.event.label.name` or `github.event.pull_request.labels`;
+- names the head repository as this one: `github.event.pull_request.head.repo.full_name == github.repository`, or
+  `github.event.pull_request.head.repo.fork == false`. `github.head_ref` does not count, because a branch name says
+  nothing about who opened the pull request;
+- or, the job sets an `environment`, reads a permission in a script, or uses a permission-checking action (the checks
+  that `unchecked-comment-actor` reads).
+
+Three more checks count for a job that starts on every event:
+
+- a step of `dependabot/fetch-metadata` before the merge that has no `if`, and does not set `continue-on-error: true`
+  or `skip-verification: true`. The action stops with "PR is not from Dependabot, nothing to do."
+  ([src/main.ts](https://github.com/dependabot/fetch-metadata/blob/c26ac18a957ab6ad103be488bafcca0f9c222a18/src/main.ts#L47));
+  `skip-verification: true` turns that check off, while `skip-commit-verification` does not;
+- a job that waits, with `needs`, for a job that has one of these checks. A skipped gate skips the jobs after it;
+- an `if` of the job or of the merge step that reads `outputs` or `env`, when the job or a job it waits for reads the
+  author, a label, or Dependabot anywhere. The rule does not follow the value through the script, so it takes this as a
+  check even when the script gets it wrong.
+
+A check that a condition puts on the merge step itself, such as `if:` on the step, counts the same way.
+
+**What the rule does not report.**
+
+- A job that opens its own pull request first, with `gh pr create` or
+  [peter-evans/create-pull-request](https://github.com/peter-evans/create-pull-request/blob/197560e40247a4a511e4a792e6dbcfbcabd37b03/README.md#L5).
+  Its pull request is not an outsider's.
+- A job whose every event is trusted: `workflow_dispatch` (a maintainer starts it by hand), `schedule` (the repository
+  chose it), `push` (a writer pushed the commit), and `workflow_call` (the calling file decides, and this rule does not
+  read it). A job that also starts on `pull_request_target` is still checked for that event.
+
+A check inside the script that merges, such as `if [ "$ACTOR" = dependabot ]`, is not read, so that job is reported,
+unless the script looks up a collaborator's permission.
+
+On `pull_request`, GitHub gives a fork's pull request a read-only token and no secrets, so such a job merges only pull
+requests from the repository itself, unless the repository's settings say otherwise.
+
+**Why pedantic.** The command is certain, but whether it merges someone else's pull request depends on the branch's
+protection, which the workflow does not show. `--auto` waits until the requirements are met, while `--admin` merges
+without them.
+
+**Why it matters.** OWASP asks to limit auto-merge rules to the smallest set of contexts, and to make sure that nobody
+can bypass them ([CICD-SEC-1, line
+41](https://github.com/OWASP/www-project-top-10-ci-cd-security-risks/blob/74b2c790d5512998f232480dde61d4d42fa692ae/CICD-SEC-01-Insufficient-Flow-Control-Mechanisms.md?plain=1#L41)).
+A job that merges every pull request that it receives lets an outsider's change in once the branch's requirements pass,
+and `--admin` skips them.
+
+**Example.**
+
+```yaml
+name: Auto-merge
+on:
+  pull_request_target:
+    types: [opened]
+permissions: {}
+jobs:
+  merge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pull-requests: write
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+```
+
+```text
+warning[unchecked-auto-merge]: job merges pull requests with `gh pr merge --auto` and no check of who opened them
+  --> .github/workflows/auto-merge.yml:7:3
+   |
+ 7 |   merge:
+   |   ^^^^^ job `merge`
+   |
+   = help: Jobs that merge pull requests must check who opened them before they merge.
+   = note: taxonomy tag `pwn-request`
+```
+
+Compliant: the same job with `if: github.event.pull_request.user.login == 'dependabot[bot]'`.
+
+**How to fix.** Add a condition to the job that names the author of the pull requests that it merges. `--fix` does not
+rewrite it, because only the author of the workflow knows who may be merged. To ignore a finding, see [ignoring
+findings](../configuration.md#ignoring-findings).
+
+All fixtures for this rule: [examples](../rule-examples.md#unchecked-auto-merge).
+
 ## `dangerous-trigger`
 
 pull_request_target and workflow_run run with base repository privileges.
