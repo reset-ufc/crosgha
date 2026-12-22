@@ -198,18 +198,13 @@ hold a job only for an environment that the job names.
 - `kubectl` and `helm` commands with `--dry-run`, which print the change and make none ([kubectl
   apply](https://github.com/kubernetes/website/blob/db16f4268e7f4f21187b5087f72396daef6517a6/content/en/docs/reference/kubectl/generated/kubectl_apply/_index.md#L91),
   [upgrade.go:80](https://github.com/helm/helm/blob/271f54b908259b3d20a242bba8b42be140c40f96/pkg/cmd/upgrade.go#L80)).
-- `kubectl` and `helm` commands in a job that creates its own cluster with `kind create cluster`
-  ([kind](https://github.com/kubernetes-sigs/kind/blob/c1ced7f87986a25cbc2cf2170041bbb7c9ce84cc/README.md#L93)),
-  `minikube start`
-  ([minikube](https://github.com/kubernetes/minikube/blob/5df6a9cdc46d418490f663f14ed3a5dc0e41fa9b/site/content/en/docs/commands/start.md#L8)),
-  `k3d cluster create`
-  ([k3d](https://github.com/k3d-io/k3d/blob/b4a21b12561a79cf7bb2549611ee2b2fea235786/docs/usage/commands/k3d_cluster_create.md#L1)),
-  or one of the actions that start a local cluster: [helm/kind-action](https://github.com/helm/kind-action/blob/869f47e743e2c356d4cc1bcf1112159a47537257/README.md#L5),
-  [container-tools/kind-action](https://github.com/container-tools/kind-action/blob/d69143e5f6afa8a8b34d8cdf37044b11d07b7728/README.md#L5),
-  [engineerd/setup-kind](https://github.com/engineerd/setup-kind/blob/71e45b960fc8dd50b4aeabf6eb6ef2ca0920b4c1/README.md#L3),
+- `kubectl` and `helm` commands in a job that makes its own cluster. The file shows that when the job runs `kind`,
+  `minikube`, `k3d`, `k3s`, or `microk8s`, uses an action with one of these words in its name, such as
+  [helm/kind-action](https://github.com/helm/kind-action/blob/869f47e743e2c356d4cc1bcf1112159a47537257/README.md#L5) or
   [medyagh/setup-minikube](https://github.com/medyagh/setup-minikube/blob/60f8dfa26cc1764ba28b76c6b325e107124c6b7b/README.md#L10),
-  or [AbsaOSS/k3d-action](https://github.com/AbsaOSS/k3d-action/blob/4e8b3239042be1dc0aed6c5eb80c13b18200fc79/README.md#L3).
-  Other deploy commands in that job still count: `terraform apply` is reported there.
+  or runs `eksctl create cluster`, `gcloud container clusters create`, or `az aks create`. A cluster that a Makefile or
+  another script makes is not seen, so that job is reported. Other deploy commands in the job still count: `terraform
+  apply` is reported there.
 - A job that calls a reusable workflow. It has no steps, so the called workflow is checked in its own file.
 
 A staging deploy from a `push` job is reported too: the rule cannot tell staging from production, so give staging an

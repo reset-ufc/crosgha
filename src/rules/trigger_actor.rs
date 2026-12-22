@@ -39,7 +39,7 @@ pub const LABEL_ACTOR: Rule = Rule {
 const COMMENTER_ROLE: &str = "comment.author_association";
 
 /// Contexts that name the person who started the event, and the commenter's role.
-const ACTOR_CONTEXTS: &[&str] = &[
+pub(super) const ACTOR_CONTEXTS: &[&str] = &[
     "github.actor",
     "github.triggering_actor",
     "github.event.comment.user.login",
@@ -147,7 +147,7 @@ pub(super) fn checks_job(job: &Job, event: &str) -> bool {
 }
 
 /// The jobs a job waits for, named by `needs`.
-pub(super) fn needed<'a>(job: &Job<'a>) -> Vec<&'a str> {
+fn needed<'a>(job: &Job<'a>) -> Vec<&'a str> {
     match job.get("needs") {
         Some(Value::String(name)) => vec![name.as_str()],
         Some(Value::Sequence(names)) => names.iter().filter_map(Value::as_str).collect(),
@@ -155,27 +155,27 @@ pub(super) fn needed<'a>(job: &Job<'a>) -> Vec<&'a str> {
     }
 }
 
-/// Whether the job or a job it waits for, at any depth, checks the starter: a skipped gate skips
-/// every job after it. A visited set stops a `needs` cycle.
-pub(super) fn starter_checked<'a>(jobs: &[Job<'a>], job: &Job<'a>, event: &str) -> bool {
-    if checks_job(job, event) {
-        return true;
-    }
+/// The jobs that a job waits for, at any depth: a skipped gate skips every job after it. A visited set
+/// stops a `needs` cycle.
+pub(super) fn gates<'j, 'a>(jobs: &'j [Job<'a>], job: &Job<'a>) -> Vec<&'j Job<'a>> {
     let mut visited = BTreeSet::new();
+    let mut gates = Vec::new();
     let mut pending = needed(job);
     while let Some(name) = pending.pop() {
         if !visited.insert(name) {
             continue;
         }
-        let Some(gate) = jobs.iter().find(|other| other.name == name) else {
-            continue;
-        };
-        if checks_job(gate, event) {
-            return true;
+        if let Some(gate) = jobs.iter().find(|other| other.name == name) {
+            pending.extend(needed(gate));
+            gates.push(gate);
         }
-        pending.extend(needed(gate));
     }
-    false
+    gates
+}
+
+/// Whether the job or a job it waits for checks the starter.
+fn starter_checked(jobs: &[Job], job: &Job, event: &str) -> bool {
+    checks_job(job, event) || gates(jobs, job).iter().any(|gate| checks_job(gate, event))
 }
 
 /// Whether the text reads a named secret other than the automatic token.

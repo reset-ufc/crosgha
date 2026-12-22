@@ -134,7 +134,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: container-tools/kind-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - uses: container-tools/kind-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       - run: helm install web ./chart
         env:
           KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
@@ -162,6 +162,24 @@ jobs:
       - run: kubectl apply -f deploy.yml
         env:
           KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  minikube-kubectl:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: ./ci/start.sh && minikube kubectl -- get nodes
+      - run: kubectl apply -f deploy.yml
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  # The job creates the cloud cluster that it changes, so nobody uses it.
+  own-cloud-cluster:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: aws-actions/configure-aws-credentials@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v4
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/test
+      - run: eksctl create cluster -f cluster.yml
+      - run: helm install web ./chart
   named:
     environment: production
     runs-on: ubuntu-24.04

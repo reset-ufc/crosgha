@@ -4,9 +4,8 @@
 //! requirements are met, and `--admin` merges without them (cli/cli `pkg/cmd/pr/merge/merge.go` at
 //! 3d5a9e355a837f2f5ee78d7484c118cc1342ad1a, lines 174 and 182).
 
-use std::collections::BTreeSet;
-
 use yaml_serde::Value;
+use yamlpath::Route;
 
 use super::{Finding, Rule, common, expression, shell, trigger_actor};
 use crate::policy::{Persona, Severity};
@@ -38,10 +37,28 @@ const OPENING_ACTIONS: &[&str] = &["peter-evans/create-pull-request"];
 /// write access, and a `workflow_call` is guarded in its caller, which the file does not show.
 const TRUSTED_EVENTS: &[&str] = &["workflow_dispatch", "schedule", "push", "workflow_call"];
 
-/// The author of the pull request, and the author's role.
-const PULL_REQUEST_AUTHOR: &[&str] = &[
+/// The author of the pull request, the person whose push or review started the event, and their roles.
+const AUTHOR_CONTEXTS: &[&str] = &[
     "github.event.pull_request.user.login",
     "github.event.pull_request.author_association",
+    "github.event.issue.user.login",
+    "github.event.issue.author_association",
+    "github.event.review.user.login",
+    "github.event.review.author_association",
+    "github.event.workflow_run.actor.login",
+    "github.event.workflow_run.triggering_actor.login",
+];
+
+/// Text that a script, an action, or an `outputs` value has when it reads who opened the pull request or
+/// its labels.
+const PERSON_TEXTS: &[&str] = &[
+    "github.actor",
+    "github.triggering_actor",
+    "user.login",
+    "author.login",
+    "author_association",
+    "/labels",
+    "dependabot",
 ];
 
 /// Labels that the event or the pull request names. Only someone with triage access can apply a label
@@ -51,11 +68,26 @@ const LABEL: &[&str] = &[
     "github.event.pull_request.labels",
 ];
 
-/// Whether an operand names the author, a label, or a head repository that is this one. An outsider
-/// cannot satisfy any of them, so a job that checks one of them is not reported. A test of `github.head_ref`
+/// Whether an operand compares one person with a value: a name, or a value that the file does not show, such
+/// as `vars.BOT` or `github.repository_owner`. An operand that compares two people with each other, as in
+/// `github.actor == github.event.pull_request.user.login`, names nobody.
+fn names_person(operand: &str) -> bool {
+    let operand = trigger_actor::compact(operand);
+    let people = trigger_actor::ACTOR_CONTEXTS
+        .iter()
+        .chain(AUTHOR_CONTEXTS)
+        .filter(|context| operand.contains(**context))
+        .count();
+    people == 1
+        && !operand.contains('!')
+        && (operand.contains("==") || operand.contains("contains("))
+}
+
+/// Whether an operand names a person, a label, or a head repository that is this one. An outsider cannot
+/// satisfy any of them, so a job that checks one of them is not reported. A test of `github.head_ref`
 /// proves nothing about who opened the pull request, so it does not count.
 fn outsider_excluded(operand: &str) -> bool {
-    trigger_actor::names_actor(operand, PULL_REQUEST_AUTHOR)
+    names_person(operand)
         || trigger_actor::names_actor(operand, LABEL)
         || matches!(
             trigger_actor::compact(operand).as_str(),
@@ -64,6 +96,28 @@ fn outsider_excluded(operand: &str) -> bool {
                 | "github.event.pull_request.head.repo.fork==false"
                 | "!github.event.pull_request.head.repo.fork"
         )
+}
+
+/// Whether a condition of the merge reads a result of an earlier step or job, and the job or one of its
+/// gates reads who opened the pull request. The rule does not follow the value through a script, so it
+/// takes this as a check.
+fn decided_by_result(job: &common::Job, merge: &common::Step, gates: &[&common::Job]) -> bool {
+    let conditional = [job.get("if"), merge.value.get("if")]
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .any(|text| text.contains(".outputs.") || text.contains("env."));
+    conditional
+        && std::iter::once(job)
+            .chain(gates.iter().copied())
+            .any(|job| {
+                let mut reads = false;
+                common::strings(job.value, &Route::default(), &mut |_, text| {
+                    let text = text.to_ascii_lowercase();
+                    reads |= PERSON_TEXTS.iter().any(|person| text.contains(person));
+                });
+                reads
+            })
 }
 
 /// Whether a value of `env` is a literal `true`, which turns a guard off.
@@ -185,35 +239,6 @@ fn own_guard(job: &common::Job, event: &str, before: usize, may_fetch: bool) -> 
     named || fetched || trigger_actor::checks_job(job, event)
 }
 
-/// Whether the job, or a job it waits for at any depth, guards the merge for `event`: a skipped gate skips
-/// the jobs after it. A visited set stops a `needs` cycle.
-fn chain_guarded(
-    jobs: &[common::Job],
-    job: &common::Job,
-    event: &str,
-    before: usize,
-    may_fetch: bool,
-) -> bool {
-    if own_guard(job, event, before, may_fetch) {
-        return true;
-    }
-    let mut visited = BTreeSet::new();
-    let mut pending = trigger_actor::needed(job);
-    while let Some(name) = pending.pop() {
-        if !visited.insert(name) {
-            continue;
-        }
-        let Some(gate) = jobs.iter().find(|other| other.name == name) else {
-            continue;
-        };
-        if own_guard(gate, event, usize::MAX, may_fetch) {
-            return true;
-        }
-        pending.extend(trigger_actor::needed(gate));
-    }
-    false
-}
-
 pub fn detect(workflow: &Workflow) -> Result<Vec<Finding>, String> {
     let jobs = common::jobs(workflow);
     let mut findings = Vec::new();
@@ -238,9 +263,16 @@ pub fn detect(workflow: &Workflow) -> Result<Vec<Finding>, String> {
         // A fetch step does not stop the merge when a condition runs it after a failure.
         let may_fetch =
             !runs_after_failure(job.get("if")) && !runs_after_failure(steps[index].value.get("if"));
-        let guarded = events
-            .iter()
-            .all(|event| chain_guarded(&jobs, job, event, index, may_fetch));
+        let gates = trigger_actor::gates(&jobs, job);
+        if decided_by_result(job, &steps[index], &gates) {
+            continue;
+        }
+        let guarded = events.iter().all(|event| {
+            own_guard(job, event, index, may_fetch)
+                || gates
+                    .iter()
+                    .any(|gate| own_guard(gate, event, usize::MAX, may_fetch))
+        });
         if !guarded {
             findings.push(common::finding(
                 workflow,

@@ -514,23 +514,27 @@ merging:
 
 **Which checks count.** A job, or one of its steps, is checked when its `if` on every event that can start it:
 
-- names the pull request's author: `github.event.pull_request.user.login` or
-  `github.event.pull_request.author_association`;
+- compares one person with a name, or with a value that the file does not show, such as `vars.BOT`: the pull request's
+  author (`github.event.pull_request.user.login` or `author_association`), the author of the issue or review, the person
+  who started the `workflow_run`, `github.actor`, or `github.triggering_actor`. `github.actor ==
+  github.event.pull_request.user.login` compares two people with each other, so it does not count;
 - names a label: `github.event.label.name` or `github.event.pull_request.labels`;
 - names the head repository as this one: `github.event.pull_request.head.repo.full_name == github.repository`, or
   `github.event.pull_request.head.repo.fork == false`. `github.head_ref` does not count, because a branch name says
   nothing about who opened the pull request;
-- compares `github.actor` or `github.triggering_actor` with a name, as in `github.actor == 'dependabot[bot]'`;
 - or, the job sets an `environment`, reads a permission in a script, or uses a permission-checking action (the checks
   that `unchecked-comment-actor` reads).
 
-Two more checks count for a job that starts on every event:
+Three more checks count for a job that starts on every event:
 
 - a step of `dependabot/fetch-metadata` before the merge that has no `if`, and does not set `continue-on-error: true`
   or `skip-verification: true`. The action stops with "PR is not from Dependabot, nothing to do."
   ([src/main.ts](https://github.com/dependabot/fetch-metadata/blob/c26ac18a957ab6ad103be488bafcca0f9c222a18/src/main.ts#L47));
   `skip-verification: true` turns that check off, while `skip-commit-verification` does not;
-- a job that waits, with `needs`, for a job that has one of these checks. A skipped gate skips the jobs after it.
+- a job that waits, with `needs`, for a job that has one of these checks. A skipped gate skips the jobs after it;
+- an `if` of the job or of the merge step that reads `outputs` or `env`, when the job or a job it waits for reads the
+  author, a label, or Dependabot anywhere. The rule does not follow the value through the script, so it takes this as a
+  check even when the script gets it wrong.
 
 A check that a condition puts on the merge step itself, such as `if:` on the step, counts the same way.
 
@@ -542,8 +546,12 @@ A check that a condition puts on the merge step itself, such as `if:` on the ste
 - A job whose every event is trusted: `workflow_dispatch` (a maintainer starts it by hand), `schedule` (the repository
   chose it), `push` (a writer pushed the commit), and `workflow_call` (the calling file decides, and this rule does not
   read it). A job that also starts on `pull_request_target` is still checked for that event.
-- A check written in a script, such as `if [ "$ACTOR" = dependabot ]`. The rule reads conditions, not shell logic, so
-  such a job is reported, unless it looks up a collaborator's permission.
+
+A check inside the script that merges, such as `if [ "$ACTOR" = dependabot ]`, is not read, so that job is reported,
+unless the script looks up a collaborator's permission.
+
+On `pull_request`, GitHub gives a fork's pull request a read-only token and no secrets, so such a job merges only pull
+requests from the repository itself, unless the repository's settings say otherwise.
 
 **Why pedantic.** The command is certain, but whether it merges someone else's pull request depends on the branch's
 protection, which the workflow does not show. `--auto` waits until the requirements are met, while `--admin` merges

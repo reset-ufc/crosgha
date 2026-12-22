@@ -7,7 +7,7 @@
 use yaml_serde::Value;
 
 use super::shell::{self, Program, Spec};
-use super::{Finding, Rule, common, trigger_actor};
+use super::{Finding, Rule, common, runner, trigger_actor};
 use crate::policy::{Persona, Severity};
 use crate::workflow::Workflow;
 
@@ -58,16 +58,8 @@ const HELM: Spec = Spec {
     ],
 };
 
-/// Actions whose documentation says that they start a Kubernetes cluster on the runner:
-/// helm/kind-action (README line 5), container-tools/kind-action (line 5), engineerd/setup-kind (line 3),
-/// medyagh/setup-minikube (line 10, `start minikube`), and AbsaOSS/k3d-action (line 3).
-const LOCAL_CLUSTER_ACTIONS: &[&str] = &[
-    "helm/kind-action",
-    "container-tools/kind-action",
-    "engineerd/setup-kind",
-    "medyagh/setup-minikube",
-    "AbsaOSS/k3d-action",
-];
+/// Tools that run a Kubernetes cluster on the runner.
+const LOCAL_CLUSTER_TOOLS: &[&str] = &["kind", "minikube", "k3d", "k3s", "microk8s"];
 
 /// Actions whose documentation says that they log in to a cloud, so the job reaches the clusters of that
 /// cloud: aws-actions/configure-aws-credentials (README line 3), Azure/login (line 1), and
@@ -94,13 +86,7 @@ fn grants_id_token(value: &Value) -> bool {
 /// an `id-token` with write access, or a self-hosted runner. A cluster the file does not name is not
 /// shown, so its commands are not reported without one of these.
 fn reaches_cluster(workflow: &Workflow, job: &common::Job, steps: &[common::Step]) -> bool {
-    let self_hosted = match job.get("runs-on") {
-        Some(Value::String(label)) => label == "self-hosted",
-        Some(Value::Sequence(labels)) => labels
-            .iter()
-            .any(|label| label.as_str() == Some("self-hosted")),
-        _ => false,
-    };
+    let self_hosted = runner::job_labels(job).contains(&"self-hosted");
     let id_token = job
         .get("permissions")
         .or_else(|| workflow.value.get("permissions"))
@@ -166,19 +152,40 @@ fn deploy_command(program: &Program) -> Option<String> {
     changes.then(|| format!("{} {subcommand}", program.name))
 }
 
-/// Whether `program` creates a cluster on the runner, so the `kubectl` and `helm` commands of the job
+/// Whether `program` runs a local cluster tool or creates a cloud cluster (`eksctl create cluster`,
+/// `gcloud container clusters create`, `az aks create`), so the `kubectl` and `helm` commands of the job
 /// reach a cluster that the job itself made.
-fn creates_local_cluster(program: &Program) -> bool {
-    match program.name {
-        "kind" => matches!(program.args, ["create", "cluster", ..]),
-        "minikube" => matches!(program.args, ["start", ..]),
-        "k3d" => matches!(program.args, ["cluster", "create", ..]),
-        _ => false,
-    }
+fn creates_cluster(program: &Program) -> bool {
+    LOCAL_CLUSTER_TOOLS.contains(&program.name)
+        || match program.name {
+            "eksctl" => matches!(program.args, ["create", "cluster", ..]),
+            "gcloud" => program
+                .args
+                .windows(2)
+                .any(|words| matches!(words, ["clusters", "create" | "create-auto"])),
+            "az" => matches!(program.args, ["aks", "create", ..]),
+            _ => false,
+        }
+}
+
+/// Whether a step runs an action named after a local cluster tool, as `helm/kind-action`,
+/// `medyagh/setup-minikube`, or `./.github/actions/k3d` are.
+fn names_local_cluster(step: &common::Step) -> bool {
+    step.uses().is_some_and(|uses| {
+        uses.split('@')
+            .next()
+            .unwrap_or_default()
+            .split(|character: char| !character.is_ascii_alphanumeric())
+            .any(|word| {
+                LOCAL_CLUSTER_TOOLS
+                    .iter()
+                    .any(|tool| tool.eq_ignore_ascii_case(word))
+            })
+    })
 }
 
 /// The first deployment in a job's steps, named as a deploy action or as a command, or `None`.
-fn first_deployment(steps: &[common::Step], local: bool, reaches: bool) -> Option<String> {
+fn first_deployment(steps: &[common::Step], reaches: bool) -> Option<String> {
     steps.iter().find_map(|step| {
         if let Some(action) = DEPLOY_ACTIONS
             .iter()
@@ -197,7 +204,7 @@ fn first_deployment(steps: &[common::Step], local: bool, reaches: bool) -> Optio
             .find_map(|program| {
                 let command = deploy_command(&program)?;
                 let kube = matches!(program.name, "kubectl" | "helm");
-                (!kube || (reaches && !local)).then(|| format!("`{command}`"))
+                (!kube || reaches).then(|| format!("`{command}`"))
             })
     })
 }
@@ -219,19 +226,17 @@ pub fn detect(workflow: &Workflow) -> Result<Vec<Finding>, String> {
             continue;
         }
         let steps = common::steps(&job);
-        let local = steps.iter().any(|step| {
-            LOCAL_CLUSTER_ACTIONS
-                .iter()
-                .any(|action| step.uses_action(action))
+        let own_cluster = steps.iter().any(|step| {
+            names_local_cluster(step)
                 || step.run().is_some_and(|script| {
                     shell::commands(script)
                         .iter()
                         .filter_map(|command| shell::program(&command.words))
-                        .any(|program| creates_local_cluster(&program))
+                        .any(|program| creates_cluster(&program))
                 })
         });
         let reaches = reaches_cluster(workflow, &job, &steps);
-        if let Some(deployment) = first_deployment(&steps, local, reaches) {
+        if let Some(deployment) = first_deployment(&steps, reaches && !own_cluster) {
             findings.push(common::finding(
                 workflow,
                 &RULE,

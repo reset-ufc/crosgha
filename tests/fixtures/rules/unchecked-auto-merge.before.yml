@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  workflow_call:
+  schedule:
+    - cron: '30 2 * * *'
 permissions: {}
 jobs:
   gh-auto: # expect: unchecked-auto-merge
@@ -64,6 +67,16 @@ jobs:
   # A condition on the title is not a condition on the author.
   title-only: # expect: unchecked-auto-merge
     if: contains(github.event.pull_request.title, '[auto]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  # Two people compared with each other name nobody.
+  same-person: # expect: unchecked-auto-merge
+    if: github.actor == github.event.pull_request.user.login
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -164,6 +177,55 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_URL: ${{ github.event.pull_request.html_url }}
+  mixed-alternatives:
+    if: github.actor == 'dependabot[bot]' || contains(github.event.pull_request.labels.*.name, 'automerge')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  # The names are not in the file, but the condition still compares the author with one.
+  variable-author:
+    if: github.event.pull_request.user.login == vars.UPDATE_BOT
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  script-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - id: author
+        run: |
+          author="$(jq -r .pull_request.user.login "${GITHUB_EVENT_PATH}")"
+          [ "$author" = "renovate[bot]" ] && echo "allowed=true" >> "${GITHUB_OUTPUT}"
+      - if: steps.author.outputs.allowed == 'true'
+        run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  gate-output:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      dependabot: ${{ github.actor == 'dependabot[bot]' }}
+    steps:
+      - run: echo gate
+  merge-after-gate-output:
+    needs: gate-output
+    if: needs.gate-output.outputs.dependabot == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
   fetch-guard:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -222,6 +284,15 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           MERGE_LABELS: automerge
+  # Only a writer, the repository, or a calling workflow starts the events that this condition leaves.
+  trusted-events:
+    if: github.event_name != 'pull_request_target'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --admin --merge 42
+        env:
+          GH_TOKEN: ${{ github.token }}
   own-pull-request:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

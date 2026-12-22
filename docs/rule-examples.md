@@ -1989,6 +1989,9 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  workflow_call:
+  schedule:
+    - cron: '30 2 * * *'
 permissions: {}
 jobs:
   gh-auto: # expect: unchecked-auto-merge
@@ -2048,6 +2051,16 @@ jobs:
   # A condition on the title is not a condition on the author.
   title-only: # expect: unchecked-auto-merge
     if: contains(github.event.pull_request.title, '[auto]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  # Two people compared with each other name nobody.
+  same-person: # expect: unchecked-auto-merge
+    if: github.actor == github.event.pull_request.user.login
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -2148,6 +2161,55 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_URL: ${{ github.event.pull_request.html_url }}
+  mixed-alternatives:
+    if: github.actor == 'dependabot[bot]' || contains(github.event.pull_request.labels.*.name, 'automerge')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  # The names are not in the file, but the condition still compares the author with one.
+  variable-author:
+    if: github.event.pull_request.user.login == vars.UPDATE_BOT
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  script-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - id: author
+        run: |
+          author="$(jq -r .pull_request.user.login "${GITHUB_EVENT_PATH}")"
+          [ "$author" = "renovate[bot]" ] && echo "allowed=true" >> "${GITHUB_OUTPUT}"
+      - if: steps.author.outputs.allowed == 'true'
+        run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  gate-output:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      dependabot: ${{ github.actor == 'dependabot[bot]' }}
+    steps:
+      - run: echo gate
+  merge-after-gate-output:
+    needs: gate-output
+    if: needs.gate-output.outputs.dependabot == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
   fetch-guard:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -2206,6 +2268,15 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           MERGE_LABELS: automerge
+  # Only a writer, the repository, or a calling workflow starts the events that this condition leaves.
+  trusted-events:
+    if: github.event_name != 'pull_request_target'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --admin --merge 42
+        env:
+          GH_TOKEN: ${{ github.token }}
   own-pull-request:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -2238,6 +2309,9 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  workflow_call:
+  schedule:
+    - cron: '30 2 * * *'
 permissions: {}
 jobs:
   gh-auto:
@@ -2297,6 +2371,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_URL: ${{ github.event.pull_request.html_url }}
   title-only:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  same-person:
     if: github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -2400,6 +2483,55 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_URL: ${{ github.event.pull_request.html_url }}
+  mixed-alternatives:
+    if: github.actor == 'dependabot[bot]' || contains(github.event.pull_request.labels.*.name, 'automerge')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  # The names are not in the file, but the condition still compares the author with one.
+  variable-author:
+    if: github.event.pull_request.user.login == vars.UPDATE_BOT
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  script-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - id: author
+        run: |
+          author="$(jq -r .pull_request.user.login "${GITHUB_EVENT_PATH}")"
+          [ "$author" = "renovate[bot]" ] && echo "allowed=true" >> "${GITHUB_OUTPUT}"
+      - if: steps.author.outputs.allowed == 'true'
+        run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+  gate-output:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      dependabot: ${{ github.actor == 'dependabot[bot]' }}
+    steps:
+      - run: echo gate
+  merge-after-gate-output:
+    needs: gate-output
+    if: needs.gate-output.outputs.dependabot == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
   fetch-guard:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -2458,6 +2590,15 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           MERGE_LABELS: automerge
+  # Only a writer, the repository, or a calling workflow starts the events that this condition leaves.
+  trusted-events:
+    if: github.event_name != 'pull_request_target'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: gh pr merge --admin --merge 42
+        env:
+          GH_TOKEN: ${{ github.token }}
   own-pull-request:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -4595,7 +4736,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: container-tools/kind-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - uses: container-tools/kind-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       - run: helm install web ./chart
         env:
           KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
@@ -4623,6 +4764,24 @@ jobs:
       - run: kubectl apply -f deploy.yml
         env:
           KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  minikube-kubectl:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: ./ci/start.sh && minikube kubectl -- get nodes
+      - run: kubectl apply -f deploy.yml
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  # The job creates the cloud cluster that it changes, so nobody uses it.
+  own-cloud-cluster:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: aws-actions/configure-aws-credentials@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v4
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/test
+      - run: eksctl create cluster -f cluster.yml
+      - run: helm install web ./chart
   named:
     environment: production
     runs-on: ubuntu-24.04
@@ -4815,7 +4974,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: container-tools/kind-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - uses: container-tools/kind-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       - run: helm install web ./chart
         env:
           KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
@@ -4843,6 +5002,24 @@ jobs:
       - run: kubectl apply -f deploy.yml
         env:
           KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  minikube-kubectl:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: ./ci/start.sh && minikube kubectl -- get nodes
+      - run: kubectl apply -f deploy.yml
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+  # The job creates the cloud cluster that it changes, so nobody uses it.
+  own-cloud-cluster:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: aws-actions/configure-aws-credentials@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v4
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/test
+      - run: eksctl create cluster -f cluster.yml
+      - run: helm install web ./chart
   named:
     environment: production
     runs-on: ubuntu-24.04
