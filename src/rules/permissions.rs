@@ -360,7 +360,7 @@ fn is_named_secret(text: &str) -> bool {
 
 /// Whether the value of a `${{ }}` body can be a secret: a bare `secrets.NAME` or `secrets['NAME']`,
 /// with `||` fallbacks after it. A comparison or `&&` yields a boolean or another string instead.
-fn is_secret_value(expression: &str) -> bool {
+pub(super) fn is_secret_value(expression: &str) -> bool {
     expression::fallbacks(expression)
         .first()
         .is_some_and(|first| expression::bare_read(first, "secrets").is_some())

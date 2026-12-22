@@ -1,0 +1,21 @@
+name: OIDC workflow-level grant
+on: [push]
+permissions:
+  contents: read
+jobs:
+  inherits-workflow:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6 # expect: oidc-missing-permission
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+  own-block-replaces:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6 # expect: oidc-missing-permission
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1

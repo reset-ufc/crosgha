@@ -35,6 +35,8 @@ fixtures.
 | `hardcoded-credentials` | `hardcoded-credentials` | error | regular | workflow | steps | zizmor: `hardcoded-container-credentials`; actionlint: `credentials` |  | [examples](rule-examples.md#hardcoded-credentials) |
 | `persist-credentials` | `persist-credentials` | warning | regular | workflow | steps | zizmor: `artipacked` |  | [examples](rule-examples.md#persist-credentials) |
 | `oidc-misconfig` | `oidc-misconfig` | warning | pedantic | workflow |  |  |  | [examples](rule-examples.md#oidc-misconfig) |
+| `oidc-missing-permission` | `oidc-misconfig` | warning | regular | workflow |  |  |  | [examples](rule-examples.md#oidc-missing-permission) |
+| `long-lived-cloud-keys` | `oidc-misconfig` | note | pedantic | workflow |  |  |  | [examples](rule-examples.md#long-lived-cloud-keys) |
 | `runtime-monitoring` | `runtime-monitoring` | note | auditor | workflow |  |  |  | [examples](rule-examples.md#runtime-monitoring) |
 | `runner-versioning` | `runner-versioning` | note | pedantic | workflow |  |  |  | [examples](rule-examples.md#runner-versioning) |
 | `missing-timeout` | `missing-timeout` | note | pedantic | workflow |  | ghlint: `MissingJobTimeout` |  | [examples](rule-examples.md#missing-timeout) |

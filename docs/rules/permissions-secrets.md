@@ -700,3 +700,126 @@ deploys, and keep it out of every workflow that runs on a trigger outsiders cont
 finding. To ignore a finding, see [ignoring findings](../configuration.md#ignoring-findings).
 
 All fixtures for this rule: [examples](../rule-examples.md#oidc-misconfig).
+
+## `oidc-missing-permission`
+
+A step that asks for an OIDC token needs `id-token: write` in the permissions of its job, and an attestation needs
+`attestations: write` too.
+
+| Severity | Persona | Scope | Fix | Equivalent in |
+|---|---|---|---|---|
+| warning | regular | workflow | none | none |
+
+**What it reports.** A step is reported when the permissions that apply to its job do not grant a scope the step needs.
+A job's own `permissions` apply when it has them, and the workflow's apply otherwise. A `write-all` grants every scope,
+and a map grants only the scopes it sets to `write`; a scope it leaves out is `none`. A job with neither block is not
+reported, because the default token depends on the repository or organization setting, which the file does not show.
+
+The steps and the scopes they need, in the mode that uses OIDC:
+
+| Action | Needs | Mode that uses OIDC |
+|---|---|---|
+| `aws-actions/configure-aws-credentials` | `id-token` | `role-to-assume`, with no `aws-access-key-id`, `web-identity-token-file`, `role-chaining`, `use-existing-credentials`, or `force-skip-oidc` |
+| `google-github-actions/auth` | `id-token` | `workload_identity_provider`, with no `credentials_json` |
+| `azure/login` | `id-token` | `client-id`, with no `creds` and no `auth-type` |
+| `pypa/gh-action-pypi-publish` | `id-token` | no `user` and no `password` (trusted publishing) |
+| `hashicorp/vault-action` | `id-token` | `method: jwt`, with no `jwtPrivateKey` |
+| `actions/deploy-pages` | `id-token` | every use |
+| `actions/attest`, `actions/attest-build-provenance`, `actions/attest-sbom` | `id-token` and `attestations` | every use |
+
+A `${{ }}` in an input that would switch the mode, such as `role-chaining`, leaves the step out, because the file does
+not decide the mode. Reusable workflow calls are not reported: the file does not show whether the called workflow asks
+for a token.
+
+**Why it matters.** GitHub's docs say the job or workflow must grant `id-token: write` before it can request an OIDC
+token, and that without it the token cannot be requested. The attestation docs list `id-token: write` and
+`attestations: write` as the permissions to generate an attestation. The step fails at run time when a scope is missing.
+
+**Example.**
+
+```yaml
+name: Deploy
+on: [push]
+jobs:
+  upload:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+```
+
+Compliant:
+
+```yaml
+name: Deploy
+on: [push]
+jobs:
+  upload:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/deploy
+          aws-region: us-east-1
+```
+
+**How to fix.** Add the missing scope to the `permissions` of the job that runs the step, for example `id-token: write`
+or `attestations: write`. Keep the grant at job level: a workflow-level grant reaches every job, which
+`oidc-misconfig` reports. `--fix` does not rewrite this finding. To ignore a finding, see
+[ignoring findings](../configuration.md#ignoring-findings).
+
+All fixtures for this rule: [examples](../rule-examples.md#oidc-missing-permission).
+
+## `long-lived-cloud-keys`
+
+A cloud login should use OIDC instead of a long-lived key stored in `secrets`.
+
+| Severity | Persona | Scope | Fix | Equivalent in |
+|---|---|---|---|---|
+| note | pedantic | workflow | none | none |
+
+**What it reports.** A step of `aws-actions/configure-aws-credentials` whose `aws-access-key-id` or
+`aws-secret-access-key` reads a named secret, a step of `google-github-actions/auth` whose `credentials_json` does, or a
+step of `azure/login` whose `creds` does. One finding is reported per step, on the first such input. A key read from
+`vars` is not reported.
+
+**Why it matters.** GitHub recommends OpenID Connect to create short-lived, well-scoped access tokens for workflow runs
+instead of stored credentials. The rule stays in `pedantic`, because GitHub words this as a recommendation.
+
+**Example.**
+
+```yaml
+name: Deploy
+on: [push]
+jobs:
+  upload:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-east-1
+```
+
+Compliant: the job grants `id-token: write`, and the step sets `role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}`
+instead of the two keys.
+
+**How to fix.** Replace the key inputs with the OIDC inputs of the action (`role-to-assume`, `workload_identity_provider`,
+or `client-id`, `tenant-id`, and `subscription-id`), grant `id-token: write` in the job, and delete the secret once no
+workflow uses it. `--fix` does not rewrite this finding. To ignore a finding, see
+[ignoring findings](../configuration.md#ignoring-findings).
+
+All fixtures for this rule: [examples](../rule-examples.md#long-lived-cloud-keys).
