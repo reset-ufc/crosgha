@@ -7,7 +7,7 @@
 - [x] #196 Value limits: check the value limits of the workflow syntax.
 - [x] #198 Action metadata: check the rules that schema-validity skips.
 - [x] #224 CLI: refuse a `--sarif-file` that is a workflow.
-- [ ] #220 Performance: bring the musl binary close to a glibc build. Partly done: the fixed binary is not timed yet.
+- [ ] #220 Performance: bring the musl binary close to a glibc build. Partly done: v0.28.0 meets the target of twice the glibc time on one core, not on four or more.
 - [x] #225 Release: write down the merge order.
 - [x] #197 Reusable workflows: check local calls against the called file.
 - [x] #202 workflow_run chains: report chains deeper than GitHub runs.
