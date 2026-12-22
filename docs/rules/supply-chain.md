@@ -876,7 +876,9 @@ A pinned SHA must belong to the named repository, not to a fork.
 **What it reports.** It reads SHA-pinned references only. It asks whether the SHA is reachable from the repository's
 default branch, which the compare endpoint reports as `behind` or `identical`, and then whether any tag points at
 it. A SHA that is neither is reported. It checks only the default branch and tags; if the tag listing cannot be read,
-it produces no finding.
+it produces no finding. The same lookups check each commit recorded in `.github/workflows/actions.lock`, against the
+`ref` that the lockfile records for it instead of the default branch. Only SHA-1 commits are checked. Such a finding
+names the lockfile.
 
 **Why it matters.** GitHub asks that, "When selecting a SHA, you should verify it is from the action's repository and
 not a repository fork"

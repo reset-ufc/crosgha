@@ -1,6 +1,6 @@
 //! Rules that read repository files next to the workflows, not a single workflow.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 
 use yaml_serde::Value;
@@ -32,6 +32,28 @@ pub const TOOLING: Rule = Rule {
     tag: "missing-security-tooling",
     severity: Severity::Note,
     persona: Persona::Auditor,
+    equivalents: &[],
+    configurable: false,
+    relational: false,
+};
+
+/// The workflow dependency lockfile, which `gh actions-lock` writes and no one edits by hand.
+pub const LOCKFILE: &str = ".github/workflows/actions.lock";
+
+// GitHub: once a workflow is onboarded, every action dependency it uses must be present in the lockfile.
+// https://github.com/github/docs/blob/44f009da482ef1470b37ffea456821014d892a1f/content/actions/concepts/security/workflow-dependency-lockfiles.md#L30
+// The lockfile keys each entry by `owner/repo@ref`, without a sub-path, and lists the entries of each workflow:
+// https://github.com/github/actions-lockfile/blob/54969dc7fee8b1e0e22b06bd4b591c44232f831c/go/pkg/lockfile/pin.go#L13-L16
+// https://github.com/github/actions-lockfile/blob/54969dc7fee8b1e0e22b06bd4b591c44232f831c/go/pkg/lockfile/lockfile.go#L75
+// Reusable workflow calls, `./` and `$/` actions, and container images are not in the lockfile:
+// https://github.com/github/docs/blob/44f009da482ef1470b37ffea456821014d892a1f/content/actions/concepts/security/workflow-dependency-lockfiles.md#L18
+// https://github.com/github/gh-actions-lock/blob/0f2448c295a1595a53f7a1c341e28099bbddf69f/internal/workflowfile/images.go#L10
+pub const UNLOCKED: Rule = Rule {
+    id: "unlocked-action",
+    summary: "An action used by an onboarded workflow must be listed in the workflow dependency lockfile.",
+    tag: "unpinned-action",
+    severity: Severity::Warning,
+    persona: Persona::Regular,
     equivalents: &[],
     configurable: false,
     relational: false,
@@ -299,6 +321,126 @@ pub fn tooling(
             },
         })
         .collect())
+}
+
+/// The pins each onboarded workflow lists in the lockfile, keyed by its repo-relative path. A workflow
+/// missing from `workflows` is not onboarded, so no pin is required for it.
+fn listed_pins(lock: &Workflow) -> Result<HashMap<String, HashSet<String>>, String> {
+    let malformed = || "`workflows` must map each workflow path to a list of pins".to_owned();
+    let Some(top) = lock.value.as_mapping() else {
+        return Err("the top level must be a mapping".to_owned());
+    };
+    if top.get("version").is_none() {
+        return Err("`version` is missing".to_owned());
+    }
+    let Some(workflows) = top.get("workflows").filter(|value| !value.is_null()) else {
+        return Ok(HashMap::new());
+    };
+    let mut listed = HashMap::new();
+    for (path, pins) in workflows.as_mapping().ok_or_else(malformed)? {
+        let path = path.as_str().ok_or_else(malformed)?;
+        let mut set = HashSet::new();
+        for pin in pins.as_sequence().ok_or_else(malformed)? {
+            set.insert(canonical_pin(pin.as_str().ok_or_else(malformed)?));
+        }
+        listed.insert(path.to_owned(), set);
+    }
+    Ok(listed)
+}
+
+/// A pin in the lockfile's own form: owner and repo lowercase, the ref as written.
+fn canonical_pin(pin: &str) -> String {
+    match pin.split_once('@') {
+        Some((name, git_ref)) => format!("{}@{git_ref}", name.to_ascii_lowercase()),
+        None => pin.to_owned(),
+    }
+}
+
+/// Reports each action step of an onboarded workflow whose `owner/repo@ref` the lockfile does not list for
+/// that workflow. A `./` action, a `$/` action, a container image, a reusable workflow call, and an expression
+/// are not reported, because the lockfile does not list them. The `./` case follows GitHub's guide:
+/// https://github.com/github/docs/blob/44f009da482ef1470b37ffea456821014d892a1f/content/actions/how-tos/secure-your-work/lock-workflow-dependencies.md
+/// A lockfile that cannot be read is one finding, and the other rules still run.
+pub fn unlocked(
+    tree: &dyn Tree,
+    honor_ignores: bool,
+    _options: Options,
+) -> Result<Vec<Located>, String> {
+    let Some(source) = tree.read(LOCKFILE)? else {
+        return Ok(Vec::new());
+    };
+    let listed = match Workflow::parse_yaml(source.clone()).and_then(|lock| listed_pins(&lock)) {
+        Ok(listed) => listed,
+        Err(error) => {
+            let finding = Finding {
+                rule: &UNLOCKED,
+                severity: UNLOCKED.severity,
+                message: format!(
+                    "`{LOCKFILE}` cannot be read, so its entries are not checked: {error}"
+                ),
+                location: "lockfile".to_owned(),
+                line: 1,
+                column: 1,
+                end_line: 1,
+                end_column: 1,
+                route: Route::default(),
+                fix: None,
+                concepts: &[],
+            };
+            return Ok(vec![Located {
+                path: tree.path(LOCKFILE),
+                place: Place::File(source),
+                finding,
+            }]);
+        }
+    };
+    let mut found = Vec::new();
+    let names = tree.files(".github/workflows")?;
+    for name in names
+        .iter()
+        .filter(|name| name.ends_with(".yml") || name.ends_with(".yaml"))
+    {
+        let rel = format!(".github/workflows/{name}");
+        let Some(pins) = listed.get(&rel) else {
+            continue;
+        };
+        let Some(source) = tree.read(&rel)? else {
+            continue;
+        };
+        // A workflow that cannot be parsed is already an error of the scan, which exits 2.
+        let Ok(workflow) = Workflow::parse_yaml(source) else {
+            continue;
+        };
+        for job in common::jobs(&workflow) {
+            for step in common::steps(&job) {
+                let Some(reference) = step.uses().and_then(common::parse_uses) else {
+                    continue;
+                };
+                let key = format!(
+                    "{}/{}@{}",
+                    reference.owner, reference.repo, reference.git_ref
+                );
+                if pins.contains(&canonical_pin(&key)) {
+                    continue;
+                }
+                let finding = common::finding(
+                    &workflow,
+                    &UNLOCKED,
+                    step.key("uses"),
+                    step.location.clone(),
+                    format!("`{key}` is not in the list of this workflow in `{LOCKFILE}`"),
+                )?;
+                if !honor_ignores || !super::ignored(&workflow, &finding) {
+                    found.push(Located {
+                        path: tree.path(&rel),
+                        place: Place::File(workflow.document.source().to_owned()),
+                        finding,
+                    });
+                }
+            }
+        }
+    }
+    Ok(found)
 }
 
 /// Reports the first workflow of each `workflow_run` chain that GitHub never runs: the one at level four. A

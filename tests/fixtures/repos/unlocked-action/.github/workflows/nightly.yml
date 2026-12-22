@@ -1,0 +1,12 @@
+name: Nightly
+on:
+  schedule:
+    - cron: '0 3 * * *'
+permissions: {}
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # This workflow is not in the lockfile, so it is not onboarded: not reported.
+      - uses: actions/setup-go@v5

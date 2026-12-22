@@ -72,5 +72,6 @@ fixtures.
 | `archived-action` | `untrusted-3rd-party-action` | warning | regular | online | steps | zizmor: `archived-uses` |  | [examples](rule-examples.md#archived-action) |
 | `missing-release-cooldown` | `missing-release-cooldown` | note | pedantic | repository |  | zizmor: `dependabot-cooldown` | yes | [examples](rule-examples.md#missing-release-cooldown) |
 | `missing-security-tooling` | `missing-security-tooling` | note | auditor | repository |  |  |  | [examples](rule-examples.md#missing-security-tooling) |
+| `unlocked-action` | `unpinned-action` | warning | regular | repository |  |  |  | [examples](rule-examples.md#unlocked-action) |
 | `repo-org-settings` | `repo-org-settings` | warning | pedantic | repository |  |  |  | [examples](rule-examples.md#repo-org-settings) |
 | `workflow-run-chain` | `syntax/schema-validity` | warning | regular | repository |  |  |  | [examples](rule-examples.md#workflow-run-chain) |
