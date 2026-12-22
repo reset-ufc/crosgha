@@ -960,7 +960,7 @@ fn add_reusable(
     needed.dedup();
     let parsed: HashMap<usize, Workflow> = {
         let shared: &[FileReport] = files;
-        let parsed = engine::parallel_map(&needed, |&position| {
+        let parsed = engine::compute_map(&needed, |&position| {
             let file = &shared[position];
             file.inspection
                 .kind
