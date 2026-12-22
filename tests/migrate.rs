@@ -94,7 +94,9 @@ fn migrate_replaces_other_scanners_with_the_crosgha_action() {
                     "`{key}` is not an input of crosgha's action.yml"
                 );
             }
+            // The migration adds a second crosgha step that also sets `advanced-security`.
             keys.sort();
+            keys.dedup();
             let mut upstream = ZIZMOR_ACTION_INPUTS.to_vec();
             upstream.sort();
             assert_eq!(
