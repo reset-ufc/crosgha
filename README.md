@@ -86,7 +86,7 @@ The documentation is published at https://reset-ufc.github.io/crosgha/.
 make setup   # enables the versioned git hooks in .githooks/; trusts mise.toml only if mise is installed
 cargo test   # end-to-end and fixture-driven rule tests
 cargo fmt-style   # format Rust per docs/rust-style.md; plain cargo fmt skips its import rules
-make check   # the pre-push checks: fmt, clippy -D warnings, tests, dogfood scan
+make check   # the pre-push checks: whitespace, fmt, clippy -D warnings; CI runs the tests and the rest
 ```
 
 - The pre-push hook runs under `mise exec` when mise is not active in the calling shell, so pushes from `gh` or an IDE

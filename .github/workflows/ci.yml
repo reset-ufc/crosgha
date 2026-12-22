@@ -2,9 +2,10 @@ name: CI
 
 on:
   push:
-    branches: [master]
+    # `next` collects the pull requests of a release; the pre-push hook runs no tests.
+    branches: [master, next]
     paths:
-      # What the jobs below read; keep in sync with rust_paths in .githooks/pre-push.
+      # What the jobs below read.
       - "src/**"
       - "tests/**"
       - "action/**"
@@ -21,9 +22,10 @@ on:
       - "action.yml"
       - "docs/rules.md"
   pull_request:
-    branches: [master]
+    # `next` collects the pull requests of a release; the pre-push hook runs no tests.
+    branches: [master, next]
     paths:
-      # What the jobs below read; keep in sync with rust_paths in .githooks/pre-push.
+      # What the jobs below read.
       - "src/**"
       - "tests/**"
       - "action/**"

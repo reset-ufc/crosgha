@@ -1,4 +1,4 @@
-# `cargo deny check`: CI job `deny` and, when installed, .githooks/pre-push.
+# `cargo deny check`: CI job `deny`.
 [graph]
 targets = ["x86_64-unknown-linux-gnu", "x86_64-unknown-linux-musl"]
 
