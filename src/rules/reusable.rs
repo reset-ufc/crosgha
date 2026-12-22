@@ -38,7 +38,7 @@ pub fn problems<'a>(
         {
             found.push(problem(
                 &job,
-                "uses",
+                job.route.with_key("uses"),
                 format!("`{path}` is in a subdirectory of `.github/workflows`, which GitHub does not support"),
             ));
             continue;
@@ -54,7 +54,7 @@ pub fn problems<'a>(
         let Some(call) = call else {
             found.push(problem(
                 &job,
-                "uses",
+                job.route.with_key("uses"),
                 format!("`{path}` does not declare `workflow_call` in `on`"),
             ));
             continue;
@@ -85,7 +85,7 @@ fn input_problems(
         if !declared.iter().any(|(name, _)| same_name(name, key)) {
             found.push(problem(
                 job,
-                &format!("with.{key}"),
+                job.route.with_key("with").with_key(key.to_string()),
                 format!("`with.{key}` is not an input that `{path}` declares"),
             ));
         }
@@ -99,7 +99,7 @@ fn input_problems(
         {
             found.push(problem(
                 job,
-                "uses",
+                job.route.with_key("uses"),
                 format!("input `{name}` of `{path}` is required and not passed"),
             ));
         }
@@ -120,7 +120,7 @@ fn secret_problems(
         if !declared.iter().any(|(name, _)| same_name(name, key)) {
             found.push(problem(
                 job,
-                &format!("secrets.{key}"),
+                job.route.with_key("secrets").with_key(key.to_string()),
                 format!("`secrets.{key}` is not a secret that `{path}` declares"),
             ));
         }
@@ -129,7 +129,7 @@ fn secret_problems(
         if required(definition) && !passed.iter().any(|key| same_name(key, name)) {
             found.push(problem(
                 job,
-                "uses",
+                job.route.with_key("uses"),
                 format!("secret `{name}` of `{path}` is required and not passed"),
             ));
         }
@@ -137,8 +137,8 @@ fn secret_problems(
     found
 }
 
-fn problem(job: &Job<'_>, key: &str, message: String) -> Problem {
-    (job.route.with_key(key.to_owned()), job.location(), message)
+fn problem(job: &Job<'_>, route: Route<'static>, message: String) -> Problem {
+    (route, job.location(), message)
 }
 
 /// The names of `key` in a `workflow_call` config with their definitions. `None` when the value
