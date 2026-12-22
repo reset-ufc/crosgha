@@ -289,6 +289,31 @@ pub fn reads_named_secret(expression: &str) -> bool {
     })
 }
 
+/// Whether `expression` parses one named secret with `fromJSON`, in any casing and in property or
+/// index syntax (`fromJSON(secrets.NAME).key`, `fromJSON(secrets['NAME'])`). Only the call's
+/// argument is read, so `toJSON(secrets)` and dynamic `secrets[...]` are left to their own checks.
+pub fn parses_named_secret(expression: &str) -> bool {
+    let lowered = expression.to_ascii_lowercase();
+    lowered.match_indices("fromjson").any(|(start, name)| {
+        let Some(argument) = lowered[start + name.len()..].trim_start().strip_prefix('(') else {
+            return false;
+        };
+        let mut depth = 1;
+        let end = argument
+            .bytes()
+            .position(|byte| {
+                match byte {
+                    b'(' => depth += 1,
+                    b')' => depth -= 1,
+                    _ => {}
+                }
+                depth == 0
+            })
+            .unwrap_or(argument.len());
+        reads_named_secret(&argument[..end])
+    })
+}
+
 /// Byte ranges of every `secrets.<name>` and `secrets['<name>']` in the `${{ }}` expressions of
 /// `text`, outside string literals and in any casing, as the runner reads context keys. `name` is
 /// lowercase, and a longer name that starts with it (`<name>_2`) is another secret.

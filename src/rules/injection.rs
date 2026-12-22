@@ -522,6 +522,22 @@ pub fn cache_poisoning(workflow: &Workflow) -> Result<Vec<Finding>, String> {
         }
     }
 
+    // Caches hold what the job saved, and anyone with read access to the cache can read it, so
+    // a tool's login file must stay out of the cache path (GitHub's dependency caching note).
+    for job in common::jobs(workflow) {
+        for step in common::steps(&job) {
+            if let Some(file) = credential_cached(&step) {
+                findings.push(common::finding(
+                    workflow,
+                    &CACHE_POISONING,
+                    step.key("uses"),
+                    step.location.clone(),
+                    format!("cache path covers the login file `{file}`, and anyone with read access can read the cache"),
+                )?);
+            }
+        }
+    }
+
     let release = triggers.iter().any(|trigger| {
         trigger.name == "release"
             || (trigger.name == "push"
@@ -610,6 +626,72 @@ fn uses_cache(workflow: &Workflow, step: &common::Step) -> bool {
         | "actions/setup-dotnet" => cache_input.is_some() && !disabled(cache_input),
         _ => false,
     }
+}
+
+/// Login files that tools write under the home directory, each from the page that documents it:
+/// Docker `~/.docker/config.json`, where `docker login` stores credentials unless a credential
+/// store is set (https://github.com/docker/cli/blob/f48774a628a65f8694836d17831a51b97b740f74/docs/reference/commandline/docker.md);
+/// npm `~/.npmrc`, with `_authToken` (https://github.com/npm/cli/blob/7acc37758c66bd6c7fb04d80e21b61c2e886a71a/docs/lib/content/configuring-npm/npmrc.md);
+/// PyPI `~/.pypirc` (https://github.com/pypa/packaging.python.org/blob/f4cfd2a4dabecadc445504a37c2a9c40b619be7a/source/specifications/pypirc.rst);
+/// Cargo `~/.cargo/credentials.toml`, and the `credentials` file cargo still reads; `~/.cargo` is
+/// `$CARGO_HOME` by default (https://github.com/rust-lang/cargo/blob/05ed604f24df8f0c1965e94fb53dc3522869612b/doc/book/src/reference/config.md#credentials
+/// and https://github.com/rust-lang/cargo/blob/05ed604f24df8f0c1965e94fb53dc3522869612b/doc/book/src/guide/cargo-home.md);
+/// git `~/.git-credentials`, and `~/.config/git/credentials` when `XDG_CONFIG_HOME` is unset
+/// (https://github.com/git/git/blob/dec13ab65fd1479d0d70a320aeac692fd289dcf2/Documentation/git-credential-store.adoc).
+const CREDENTIAL_FILES: &[&str] = &[
+    "~/.docker/config.json",
+    "~/.npmrc",
+    "~/.pypirc",
+    "~/.cargo/credentials.toml",
+    "~/.cargo/credentials",
+    "~/.git-credentials",
+    "~/.config/git/credentials",
+];
+
+/// The first credential file that `step` saves to a cache. `actions/cache` and `actions/cache/save`
+/// save their `path` input (https://github.com/actions/cache/blob/3edfce9056124e459a23f683a21433670d47daca/README.md).
+fn credential_cached(step: &common::Step) -> Option<&'static str> {
+    let uses = step.uses()?;
+    let name = uses.split('@').next().unwrap_or("").to_ascii_lowercase();
+    if !matches!(name.as_str(), "actions/cache" | "actions/cache/save") {
+        return None;
+    }
+    cached_credential(step.input_str("path")?)
+}
+
+/// The credential file that the `path` input caches, if any. Only `~/` paths are checked. Glob
+/// patterns are not expanded, and a `!` glob cannot be evaluated, so it suppresses the report. As in
+/// `@actions/glob` (`match` in `internal-pattern-helper.ts`, at
+/// https://github.com/actions/toolkit/blob/01538f29fbbf970ef8b044790b8c4f5139406db2/packages/glob/src/internal-pattern-helper.ts),
+/// a `!` line clears what the lines above it matched, and a later line can match again.
+fn cached_credential(path: &str) -> Option<&'static str> {
+    CREDENTIAL_FILES.iter().copied().find(|&file| {
+        let mut cached = false;
+        for line in path.lines().map(str::trim).filter(|line| !line.is_empty()) {
+            let (negate, pattern) = match line.strip_prefix('!') {
+                Some(rest) => (true, rest),
+                None => (false, line),
+            };
+            let pattern = pattern.trim_end_matches('/');
+            if pattern != "~" && !pattern.starts_with("~/") {
+                continue;
+            }
+            if pattern.contains(['*', '?', '[']) {
+                if negate {
+                    return false;
+                }
+                continue;
+            }
+            let covers = file == pattern
+                || file
+                    .strip_prefix(pattern)
+                    .is_some_and(|rest| rest.starts_with('/'));
+            if covers {
+                cached = !negate;
+            }
+        }
+        cached
+    })
 }
 
 pub fn obfuscation(workflow: &Workflow) -> Result<Vec<Finding>, String> {
