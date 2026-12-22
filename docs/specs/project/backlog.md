@@ -24,6 +24,6 @@
 - [x] #201 Lockfile: check the workflow dependency lockfile.
 - [x] #221 Scanners: look for secret, license, and workflow scanners.
 - [x] #219 Repository files: report a missing `SECURITY.md` and code owners.
-- [ ] #223 Dockerfiles and lock files: decide the scope, then check pins.
+- [x] #223 Dockerfiles and lock files: out of scope, because crosgha is about GitHub Actions workflows.
 - [ ] #81 Immutable releases: enable them on GitHub.
 - [ ] #82 Marketplace: list the Action on the GitHub Marketplace.

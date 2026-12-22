@@ -5,8 +5,11 @@ does not. GitHub's own documentation is mapped in [What GitHub's documentation a
 
 Only recommendations that a workflow, an action, or a file of the repository can show are listed. The standards also
 cover people, processes, and platform settings, which crosgha cannot see. Of the 96 rows below, 6 are covered, 79 are
-covered partly (the cell names the limit), and 11 are not checked. Links open the line of the standard at
-the version read on 3 December 2026; CIS controls are cited by number.
+covered partly (the cell names the limit), 9 are not checked, and 2 are out of scope. Links open the line of the
+standard at the version read on 3 December 2026; CIS controls are cited by number.
+
+Out of scope means that no rule is planned, because crosgha is about GitHub Actions workflows and actions: it does not
+read the contents of Dockerfiles or check that a project commits its lock files.
 
 Covered means that a rule looks for what the standard asks. A rule recognizes the forms described under its
 [catalog](rules.md) entry, so a clean report is not proof of compliance: a checksum command counts as verification
@@ -92,8 +95,8 @@ whatever it checks, and a scanner counts whatever its settings are. Rules that q
 | [Dangerous-Workflow](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L302) | Do not expand untrusted contexts into scripts. | [`script-injection`](rule-examples.md#script-injection) (expansions into `run` and github-script) |
 | [Dependency-Update-Tool](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L320) | Use a dependency update tool. | [`missing-security-tooling`](rule-examples.md#missing-security-tooling) (only looks for a Dependabot or Renovate file) |
 | [Pinned-Dependencies](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L528) | Pin the actions and images of build workflows by hash. | [`unpinned-action`](rule-examples.md#unpinned-action) (`uses` lines and container images, not commands in `run`) |
-| [Pinned-Dependencies](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L526) | Commit lock files. | not checked: no rule checks lock files |
-| [Pinned-Dependencies](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L527) | Pin Dockerfile dependencies by hash. | not checked: no rule reads Dockerfiles |
+| [Pinned-Dependencies](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L526) | Commit lock files. | out of scope: whether a project commits its lock files; [`unfrozen-install`](rule-examples.md#unfrozen-install) reports installs in `run` steps that do not enforce them |
+| [Pinned-Dependencies](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L527) | Pin Dockerfile dependencies by hash. | out of scope: crosgha does not read the contents of Dockerfiles |
 | [SAST](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L556) | Run CodeQL in CI. | [`missing-security-tooling`](rule-examples.md#missing-security-tooling) (only looks for a `github/codeql-action/analyze` step) |
 | [SBOM](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L562) | Keep an SBOM. | not checked alone: a missing SBOM is not reported, see [`unsigned-release`](rule-examples.md#unsigned-release) |
 | [Security-Policy](https://github.com/ossf/scorecard/blob/4c48271472229429091d1e65621856a377c13982/docs/checks.md?plain=1#L626) | Keep a `SECURITY.md`. | [`missing-security-tooling`](rule-examples.md#missing-security-tooling) (`SECURITY.md` in `.github`, the root, or `docs`; the owner's public `.github` default through the API) |
