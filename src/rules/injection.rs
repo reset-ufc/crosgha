@@ -532,7 +532,7 @@ pub fn cache_poisoning(workflow: &Workflow) -> Result<Vec<Finding>, String> {
                     &CACHE_POISONING,
                     step.key("uses"),
                     step.location.clone(),
-                    format!("cache path holds `{file}`, which anyone with read access to the cache can read"),
+                    format!("cache path covers the login file `{file}`, and anyone with read access can read the cache"),
                 )?);
             }
         }

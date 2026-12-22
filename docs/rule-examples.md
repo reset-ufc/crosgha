@@ -1033,7 +1033,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      # The release restore, and `~/.cargo` holds `credentials.toml`.
+      # The release restore, and `~/.cargo` covers `credentials.toml`.
       - uses: actions/cache@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # expect: cache-poisoning, cache-poisoning
         with:
           path: ~/.cargo
