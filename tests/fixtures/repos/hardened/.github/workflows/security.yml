@@ -52,9 +52,6 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: gitleaks/gitleaks-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-      - uses: trufflesecurity/trufflehog@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-      - run: gitleaks git --redact .
-      - run: trufflehog filesystem --results=verified .
   scanners:
     permissions:
       contents: read
@@ -62,16 +59,3 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: zizmorcore/zizmor-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-      - uses: raven-actions/actionlint@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-      - uses: reset-ufc/crosgha@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-      - run: zizmor --format plain .
-      - run: actionlint
-      - run: crosgha .github/workflows
-      - run: ${{ steps.download.outputs.actionlint }} -color
-  super-linter:
-    permissions:
-      contents: read
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: super-linter/super-linter@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
