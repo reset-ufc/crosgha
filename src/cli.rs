@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Display;
 use std::fs;
 use std::io::Write;
@@ -15,6 +15,7 @@ use crate::policy::Calls;
 use crate::report::{self, FileReport, RunError, Unwritten};
 use crate::rules::{self, Located, Place};
 use crate::tree::{self, Entry, LocalTree, RemoteTree, Scanned, Tree};
+use crate::workflow::{Kind, Workflow};
 use crate::{config, engine, filesystem, hook, migrate, policy};
 
 #[derive(Debug, Parser)]
@@ -397,6 +398,28 @@ fn scan_remote(
         let findings = called_findings(file, &settings)?;
         rules::add_called(&mut file.inspection.findings, findings);
     }
+    let parsed = parsed_files(&files);
+    let index: HashMap<PathBuf, usize> = files
+        .iter()
+        .enumerate()
+        .filter(|(_, file)| file.inspection.kind == Kind::Workflow)
+        .map(|(position, file)| (file.path.clone(), position))
+        .collect();
+    for position in 0..files.len() {
+        let Some(caller) = parsed[position]
+            .as_ref()
+            .filter(|_| files[position].inspection.kind == Kind::Workflow)
+        else {
+            continue;
+        };
+        let callee = |path: &str| {
+            let position = index.get(&tree.identity(path)?)?;
+            parsed[*position].as_ref()
+        };
+        let findings =
+            rules::reusable_calls(caller, callee, &settings, &file_name(&files[position].path))?;
+        rules::add_called(&mut files[position].inspection.findings, findings);
+    }
     let followed = follower.map_or_else(Followed::default, |github| {
         let roots: Vec<&FileReport> = files.iter().collect();
         follow::follow(github, &roots, &settings)
@@ -579,6 +602,7 @@ fn scan(args: &Args, paths: &[PathBuf], follower: Option<&GitHub>) -> Result<Sca
         args.modes.fix,
     )?;
     let owners = std::mem::take(&mut found.owners);
+    add_local_reusable(&mut files, &owners, &mut configs, &mut settings)?;
     let positions: Vec<(usize, usize)> = files
         .iter()
         .zip(&owners)
@@ -834,12 +858,88 @@ fn called_findings(
         .inspection
         .kind
         .parse(file.inspection.source.text.clone())?;
-    let name = file
-        .path
-        .file_name()
+    rules::called_action(&workflow, settings, &file_name(&file.path))
+}
+
+/// The base name of `path`, as a report names it.
+fn file_name(path: &Path) -> String {
+    path.file_name()
         .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    rules::called_action(&workflow, settings, &name)
+        .unwrap_or_default()
+}
+
+/// The parsed form of each scanned file, `None` for one that does not parse, by its index in `files`.
+fn parsed_files(files: &[FileReport]) -> Vec<Option<Workflow>> {
+    files
+        .iter()
+        .map(|file| {
+            file.inspection
+                .kind
+                .parse(file.inspection.source.text.clone())
+                .ok()
+        })
+        .collect()
+}
+
+/// The directory above `.github/workflows` that holds a workflow file, where GitHub resolves its
+/// `./` paths. Another file has none known, so its calls are not checked.
+fn workflow_root(path: &Path) -> Option<PathBuf> {
+    let workflows = path.parent()?;
+    let github = workflows.parent()?;
+    if workflows.file_name()? != "workflows" || github.file_name()? != ".github" {
+        return None;
+    }
+    let root = github.parent()?;
+    Some(if root.as_os_str().is_empty() {
+        PathBuf::from(".")
+    } else {
+        root.to_path_buf()
+    })
+}
+
+/// Adds the findings of the calls each workflow of a local scan makes to a reusable workflow of its
+/// repository (`rules::reusable_calls`). The called file is the scanned workflow at the same
+/// `canonical` path; one the scan does not have is not checked.
+fn add_local_reusable(
+    files: &mut [FileReport],
+    owners: &[usize],
+    configs: &mut [Config],
+    settings: &mut policy::Settings,
+) -> Result<(), String> {
+    let parsed = parsed_files(files);
+    let index: HashMap<PathBuf, usize> = files
+        .iter()
+        .enumerate()
+        .filter(|(_, file)| file.inspection.kind == Kind::Workflow)
+        .map(|(position, file)| (canonical(&file.path), position))
+        .collect();
+    let positions: Vec<(usize, usize)> = files
+        .iter()
+        .enumerate()
+        .filter(|(_, file)| file.inspection.kind == Kind::Workflow)
+        .map(|(position, _)| (position, owners[position]))
+        .collect();
+    let added = per_config(&positions, configs, settings, |group, settings| {
+        group
+            .iter()
+            .map(|&position| {
+                let (Some(caller), Some(root)) =
+                    (&parsed[position], workflow_root(&files[position].path))
+                else {
+                    return Ok(Vec::new());
+                };
+                let callee = |path: &str| {
+                    let position = index.get(&canonical(&root.join(path)))?;
+                    parsed[*position].as_ref()
+                };
+                rules::reusable_calls(caller, callee, settings, &file_name(&files[position].path))
+            })
+            .collect()
+    });
+    for ((position, _), findings) in positions.into_iter().zip(added) {
+        rules::add_called(&mut files[position].inspection.findings, findings?);
+    }
+    Ok(())
 }
 
 /// The `.github` directory of each input that has one, each once.

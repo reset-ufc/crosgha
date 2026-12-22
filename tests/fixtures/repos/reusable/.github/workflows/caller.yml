@@ -1,0 +1,39 @@
+name: Caller
+on:
+  push:
+    branches: [main]
+permissions: {}
+jobs:
+  unknown-input:
+    uses: ./.github/workflows/called.yml
+    with:
+      name: a
+      TOKEN_NAME: b
+      extra: c
+    secrets:
+      deploy_key: k
+  missing-input:
+    uses: ./.github/workflows/called.yml
+    with:
+      name: a
+    secrets:
+      deploy_key: k
+  secrets-wrong:
+    uses: ./.github/workflows/called.yml
+    with:
+      name: a
+      token_name: b
+    secrets:
+      nope: x
+  inherit:
+    uses: ./.github/workflows/called.yml
+    with:
+      name: a
+      token_name: b
+    secrets: inherit
+  subdirectory:
+    uses: ./.github/workflows/sub/called.yml
+  absent:
+    uses: ./.github/workflows/absent.yml
+  not-reusable:
+    uses: ./.github/workflows/push-only.yml

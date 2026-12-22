@@ -171,6 +171,43 @@ fn pre_is_reported_only_for_local_actions_that_a_scanned_file_calls() {
 }
 
 #[test]
+fn reusable_calls_are_checked_against_the_called_workflow() {
+    let output = bin()
+        .args(["--offline", "--fail-on", "none"])
+        .arg(fixture("repos/reusable/.github/workflows"))
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let mut found: Vec<String> = diagnostics(&stdout, "schema-validity")
+        .into_iter()
+        .map(|(_, at)| {
+            let location = at.split("repos/reusable/").nth(1).unwrap();
+            location.rsplit_once(':').unwrap().0.to_owned()
+        })
+        .collect();
+    found.sort();
+    // The unknown input (line 12), the missing required input (16), the missing required and the
+    // undeclared secret (22, 27), the subdirectory path (35), and a call to a file without
+    // `workflow_call` (39). `secrets: inherit`, the absent file, and the defaulted input pass.
+    assert_eq!(
+        found,
+        [
+            ".github/workflows/caller.yml:12",
+            ".github/workflows/caller.yml:16",
+            ".github/workflows/caller.yml:22",
+            ".github/workflows/caller.yml:27",
+            ".github/workflows/caller.yml:35",
+            ".github/workflows/caller.yml:39",
+        ]
+    );
+}
+
+#[test]
 fn github_com_only_rules_are_skipped_for_another_host() {
     let scan = |host: &str, path: PathBuf| -> Vec<String> {
         let output = bin()
