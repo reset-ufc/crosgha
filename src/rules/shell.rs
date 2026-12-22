@@ -13,10 +13,16 @@ const NOT_EMPTY: &str = "`commands` starts with one command and only grows while
 
 /// A simple command; `piped` when it reads the previous command's output through `|`, and
 /// `substituted` when it runs inside `$(...)` or backticks, so its output is not the log.
+/// `grouped_output` when a `{ }`, `( )`, or `do ... done` around it sends its output to a file or a
+/// pipe, or when the groups cannot be paired with certainty. `opens` and `closes` mark the
+/// parentheses that start and end a group.
 pub struct Command<'a> {
     pub words: Vec<&'a str>,
     pub piped: bool,
     pub substituted: bool,
+    pub grouped_output: bool,
+    opens: bool,
+    closes: bool,
 }
 
 /// The simple commands of `script`, split on newlines, `;`, `|`, `&`, `(`, `)`, and backticks
@@ -32,6 +38,9 @@ pub fn commands(script: &str) -> Vec<Command<'_>> {
         words: Vec::new(),
         piped: false,
         substituted: false,
+        grouped_output: false,
+        opens: false,
+        closes: false,
     }];
     let mut nesting = vec![Nesting::Code { open: 0, cases: 0 }];
     // Each pending heredoc, and the index of the command that reads it.
@@ -53,6 +62,7 @@ pub fn commands(script: &str) -> Vec<Command<'_>> {
                     end_word(&mut commands, &mut nesting, script, &mut start, index);
                     index += 1;
                     separate(&mut commands, bytes, index);
+                    mark(&mut commands, Mark::Opens);
                     nesting.push(Nesting::Code { open: 1, cases: 0 });
                 }
                 [b'`', ..] => {
@@ -133,12 +143,16 @@ pub fn commands(script: &str) -> Vec<Command<'_>> {
                     words: Vec::new(),
                     piped: false,
                     substituted: false,
+                    grouped_output: false,
+                    opens: false,
+                    closes: false,
                 });
                 continue;
             }
             [b'(', ..] => {
                 end_word(&mut commands, &mut nesting, script, &mut start, index);
                 separate(&mut commands, bytes, index);
+                mark(&mut commands, Mark::Opens);
                 match nesting.last_mut().expect(OPEN) {
                     _ if index > 0 && bytes[index - 1] == b'$' => {
                         nesting.push(Nesting::Code { open: 1, cases: 0 })
@@ -159,6 +173,7 @@ pub fn commands(script: &str) -> Vec<Command<'_>> {
                     _ => {}
                 }
                 separate(&mut commands, bytes, index);
+                mark(&mut commands, Mark::Closes);
             }
             [b'`', ..] => {
                 end_word(&mut commands, &mut nesting, script, &mut start, index);
@@ -184,8 +199,93 @@ pub fn commands(script: &str) -> Vec<Command<'_>> {
         index += 1;
     }
     end_word(&mut commands, &mut nesting, script, &mut start, bytes.len());
+    mark_groups(&mut commands);
     commands.retain(|command| !command.words.is_empty());
     commands
+}
+
+/// Which parenthesis a command starts or ends, set on the command the splitter starts after it.
+enum Mark {
+    Opens,
+    Closes,
+}
+
+fn mark(commands: &mut [Command<'_>], mark: Mark) {
+    let command = commands.last_mut().expect(NOT_EMPTY);
+    match mark {
+        Mark::Opens => command.opens = true,
+        Mark::Closes => command.closes = true,
+    }
+}
+
+/// Marks the commands that a `{ }`, `( )`, or `do ... done` group runs, when the group sends its
+/// output to a file or a pipe. A group is paired by its own closer; when the pairing is not certain
+/// (a `case`, which has `)` patterns, or an unclosed group), every command is marked, so no output
+/// is reported.
+fn mark_groups(commands: &mut [Command<'_>]) {
+    #[derive(PartialEq)]
+    enum Group {
+        Paren,
+        Brace,
+        Loop,
+        If,
+    }
+    let mut certain = !commands
+        .iter()
+        .any(|command| command.words.first() == Some(&"case"));
+    let mut open: Vec<(usize, Group)> = Vec::new();
+    let mut closed: Vec<(usize, usize, Group)> = Vec::new();
+    for (index, command) in commands.iter().enumerate() {
+        let first = command.words.first().copied();
+        if command.closes {
+            match open.pop() {
+                Some((start, Group::Paren)) => closed.push((start, index, Group::Paren)),
+                _ => certain = false,
+            }
+        }
+        let closer = match first {
+            Some("}") => Some(Group::Brace),
+            Some("done") => Some(Group::Loop),
+            Some("fi") => Some(Group::If),
+            _ => None,
+        };
+        if let Some(kind) = closer {
+            match open.pop() {
+                Some((start, group)) if group == kind => closed.push((start, index, group)),
+                _ => certain = false,
+            }
+        }
+        if command.opens {
+            open.push((index, Group::Paren));
+        }
+        match first {
+            Some("{") => open.push((index, Group::Brace)),
+            Some("do") => open.push((index, Group::Loop)),
+            Some("then") => open.push((index, Group::If)),
+            _ => {}
+        }
+    }
+    certain &= open.is_empty();
+    if !certain {
+        for command in commands.iter_mut() {
+            command.grouped_output = true;
+        }
+        return;
+    }
+    for (start, end, kind) in closed {
+        // A parenthesis closer's words are the ones after `)`; a keyword closer's start with it.
+        let closer = &commands[end];
+        let tail = match kind {
+            Group::Paren => closer.words.as_slice(),
+            _ => closer.words.get(1..).unwrap_or_default(),
+        };
+        let piped = closer.piped || commands.get(end + 1).is_some_and(|next| next.piped);
+        if piped || log_operands(tail).is_none() {
+            for command in &mut commands[start..end] {
+                command.grouped_output = true;
+            }
+        }
+    }
 }
 
 /// Where `commands` reads, the innermost last.
@@ -255,6 +355,56 @@ fn heredoc_body<'a>(script: &'a str, start: usize, heredoc: &Heredoc) -> (&'a st
     }
 }
 
+/// The operands of `words` that reach the log, or `None` when a redirect sends stdout to a file.
+/// `2>` leaves stdout alone; `>&2` and `/dev/stderr` reach the log.
+pub fn log_operands<'a>(words: &[&'a str]) -> Option<Vec<&'a str>> {
+    let mut operands = Vec::new();
+    for arg in args(words, &Spec::NONE) {
+        if let Arg::Operand(word) = arg {
+            operands.push(word);
+        }
+    }
+    let mut logged = true;
+    let mut printed = Vec::new();
+    let mut rest_words = operands.into_iter();
+    while let Some(word) = rest_words.next() {
+        let Some(at) = word.find(['<', '>']) else {
+            printed.push(word);
+            continue;
+        };
+        let (head, rest) = word.split_at(at);
+        let digits = !head.is_empty() && head.bytes().all(|byte| byte.is_ascii_digit());
+        if !digits && !head.is_empty() && head != "&" {
+            printed.push(head);
+        }
+        let operator_end = rest
+            .find(|character: char| !matches!(character, '<' | '>' | '&' | '|'))
+            .unwrap_or(rest.len());
+        let (operator, target) = rest.split_at(operator_end);
+        // A redirect may take its target from the next word.
+        let target = if target.is_empty() {
+            rest_words.next().unwrap_or_default()
+        } else {
+            target
+        };
+        if digits && head != "1" {
+            continue;
+        }
+        logged = if operator.contains('<') {
+            logged
+        } else if operator.ends_with('&') {
+            match target {
+                "2" => true,
+                "1" => logged,
+                _ => false,
+            }
+        } else {
+            matches!(target, "/dev/stdout" | "/dev/stderr")
+        };
+    }
+    logged.then_some(printed)
+}
+
 /// Whether the `&` at `bytes[index]` is part of a redirect (`>&2`, `<&3`, `&>file`), not a separator.
 fn redirects_ampersand(bytes: &[u8], index: usize) -> bool {
     index > 0 && matches!(bytes[index - 1], b'>' | b'<') || bytes.get(index + 1) == Some(&b'>')
@@ -267,6 +417,9 @@ fn separate(commands: &mut Vec<Command<'_>>, bytes: &[u8], index: usize) {
             words: Vec::new(),
             piped: false,
             substituted: false,
+            grouped_output: false,
+            opens: false,
+            closes: false,
         });
     }
     let or = bytes.get(index + 1) == Some(&b'|') || index > 0 && bytes[index - 1] == b'|';

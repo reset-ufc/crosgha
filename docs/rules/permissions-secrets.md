@@ -257,11 +257,16 @@ with a key that is not a quoted literal, so the name is chosen at run time. Text
 reported: a secret name inside a string literal (`${{ 'secrets.NOPE' }}`) or a longer path (`${{ env.my_secrets.value
 }}`). A job-level or step-level `env` is not reported here; see [`job-level-secrets`](#job-level-secrets) for the job
 level. Last, an `echo` or `printf` in a `run` step that prints a secret to the log. Only `bash` and `sh` steps are read.
-It reports a `${{ }}` that reads a named secret, or a `$NAME` whose innermost `env` value (step, then job, then
-workflow) is exactly one named secret. Single quotes keep `$NAME` literal, so `'$NAME'` is not reported, while `'${{
-secrets.NAME }}'` is reported. Not reported: a redirect of stdout to a file (`> "$GITHUB_OUTPUT"`, `> file`), a pipe (`|
-docker login`), a `::add-mask::` argument, and output of a command substitution. `>&2` and `/dev/stderr` reach the log,
-so they are reported. `secrets.GITHUB_TOKEN` is not reported here, because `readability` reports it in step values.
+It reports a `${{ }}` whose value can be a secret, which is a bare `secrets.NAME` or `secrets['NAME']`, optionally with
+`||` fallbacks. A comparison such as `secrets.NAME != ''`, or an `&&`, yields a boolean or another string, so it is not
+reported. It also reports a `$NAME` whose innermost `env` value (step, then job, then workflow) is such a secret. Single
+quotes keep `$NAME` literal, so `'$NAME'` is not reported, while `'${{ secrets.NAME }}'` is reported. A command inside a
+`{ }`, `( )`, or `do ... done` group is not reported when the group sends its output to a file or a pipe, as in `{ ...;
+} >> .env` or `(...) | gpg`; a group that no redirect or pipe sends elsewhere is reported. A group that cannot be paired
+with certainty, such as one around a `case`, is not reported. Not reported either: a redirect of stdout to a file (`>
+"$GITHUB_OUTPUT"`, `> file`), a pipe (`| docker login`), a `::add-mask::` argument, and output of a command
+substitution. `>&2` and `/dev/stderr` reach the log, so they are reported. `secrets.GITHUB_TOKEN` is not reported here,
+because `readability` reports it in step values.
 
 A `fromJSON` call that parses one named secret is reported in any string, in any casing and in property or index syntax:
 `fromJSON(secrets.NAME).key` or `fromJSON(secrets['NAME'])`. GitHub advises against structured data as a secret, because
@@ -351,8 +356,9 @@ A secret in a job's `env` reaches every step; pass it to the step that reads it.
 | note | auditor | workflow | none | none |
 
 **What it reports.** Each `env` entry of a job with more than one step whose value reads a named secret, in the same
-forms that `secrets-exposure` reads at the workflow level. A job with one step is not reported, because its `env`
-reaches only that step. `secrets.GITHUB_TOKEN` is reported too, as the workflow-level check reports it. `github.token`
+forms that `secrets-exposure` reads at the workflow level, and only when the value can be the secret (a bare
+`secrets.NAME`, or one with `||` fallbacks). A job with one step is not reported, because its `env` reaches only that
+step. `secrets.GITHUB_TOKEN` is reported too, as the workflow-level check reports it. `github.token`
 is not a secret, so it is not reported.
 
 **Why it matters.** OWASP asks for secrets at the step level, not the job level ([GitHub Actions cheat sheet, line

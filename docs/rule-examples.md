@@ -1437,6 +1437,15 @@ jobs:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: make publish
       - run: make
+  fallback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN || '' }} # expect: job-level-secrets
+      HAS_NPM: ${{ secrets.NPM_TOKEN != '' }}
+    steps:
+      - run: make
+      - run: make publish
 ```
 
 **Compliant**
@@ -1493,6 +1502,16 @@ jobs:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: make publish
       - run: make
+  fallback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      HAS_NPM: ${{ secrets.NPM_TOKEN != '' }}
+    steps:
+      - env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN || '' }}
+        run: make
+      - run: make publish
 ```
 
 ## `secrets-inherit`

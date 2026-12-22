@@ -231,7 +231,10 @@ pub fn job_level_secrets(workflow: &Workflow) -> Result<Vec<Finding>, String> {
             let (Some(name), Some(text)) = (name.as_str(), value.as_str()) else {
                 continue;
             };
-            if reads_secret(text) {
+            if expression::expressions(text)
+                .iter()
+                .any(|expression| is_secret_value(expression))
+            {
                 findings.push(common::finding(
                     workflow,
                     &JOB_LEVEL_SECRETS,
@@ -352,9 +355,40 @@ fn is_named_secret(text: &str) -> bool {
     expression::single(text)
         && expression::expressions(text)
             .first()
-            .is_some_and(|expression| {
-                expression::reads_named_secret(expression) && !reads_token(expression)
-            })
+            .is_some_and(|expression| is_secret_value(expression) && !reads_token(expression))
+}
+
+/// Whether the value of a `${{ }}` body can be a secret: a bare `secrets.NAME` or `secrets['NAME']`,
+/// with `||` fallbacks after it. A comparison or `&&` yields a boolean or another string instead.
+fn is_secret_value(expression: &str) -> bool {
+    let first = expression.split("||").next().unwrap_or_default().trim();
+    let bytes = first.as_bytes();
+    if bytes.len() < 7 || !bytes[..7].eq_ignore_ascii_case(b"secrets") {
+        return false;
+    }
+    let rest = first[7..].trim_start();
+    let valid = |name: &str| {
+        !name.is_empty()
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    };
+    if let Some(name) = rest.strip_prefix('.') {
+        valid(name)
+    } else if let Some(inner) = rest
+        .strip_prefix('[')
+        .and_then(|inner| inner.strip_suffix(']'))
+    {
+        let inner = inner.trim();
+        ["'", "\""].iter().any(|quote| {
+            inner
+                .strip_prefix(quote)
+                .and_then(|name| name.strip_suffix(quote))
+                .is_some_and(valid)
+        })
+    } else {
+        false
+    }
 }
 
 /// The names in the `$NAME` and `${NAME}` references of `word`; `\$` is not one.
@@ -391,57 +425,15 @@ fn single_quoted(script: &str, word: &str) -> bool {
             .is_some_and(|after| after.starts_with('\''))
 }
 
-/// The operands of `echo` or `printf` (`args`) whose output reaches the log, or `None` when the
-/// output goes to a file or a variable: `printf -v` assigns, and a redirect of stdout to a file
-/// hides it. `2>` leaves stdout alone; `>&2` and `/dev/stderr` reach the log.
+/// The operands of `echo` or `printf` (`args`) whose output reaches the log: `printf -v` assigns
+/// a variable instead of printing, so it prints nothing.
 fn logged_operands<'a>(args: &[&'a str], program: &str) -> Option<Vec<&'a str>> {
-    let mut operands = Vec::new();
-    for arg in shell::args(args, &shell::Spec::NONE) {
-        match arg {
-            shell::Arg::Operand(word) => operands.push(word),
-            shell::Arg::Short('v', _) if program == "printf" => return None,
-            _ => {}
-        }
+    if program == "printf"
+        && shell::args(args, &shell::Spec::NONE).any(|arg| matches!(arg, shell::Arg::Short('v', _)))
+    {
+        return None;
     }
-    let mut logged = true;
-    let mut printed = Vec::new();
-    let mut words = operands.into_iter();
-    while let Some(word) = words.next() {
-        let Some(at) = word.find(['<', '>']) else {
-            printed.push(word);
-            continue;
-        };
-        let (head, rest) = word.split_at(at);
-        let digits = !head.is_empty() && head.bytes().all(|byte| byte.is_ascii_digit());
-        if !digits && !head.is_empty() && head != "&" {
-            printed.push(head);
-        }
-        let operator_end = rest
-            .find(|character: char| !matches!(character, '<' | '>' | '&' | '|'))
-            .unwrap_or(rest.len());
-        let (operator, target) = rest.split_at(operator_end);
-        // A redirect may take its target from the next word.
-        let target = if target.is_empty() {
-            words.next().unwrap_or_default()
-        } else {
-            target
-        };
-        if digits && head != "1" {
-            continue;
-        }
-        logged = if operator.contains('<') {
-            logged
-        } else if operator.ends_with('&') {
-            match target {
-                "2" => true,
-                "1" => logged,
-                _ => false,
-            }
-        } else {
-            matches!(target, "/dev/stdout" | "/dev/stderr")
-        };
-    }
-    logged.then_some(printed)
+    shell::log_operands(args)
 }
 
 /// The message for one operand of a printing command when it prints a secret. A `${{ }}` is
@@ -458,7 +450,7 @@ fn printed_secret(
     }
     let direct = expression::expressions(word)
         .into_iter()
-        .any(|expression| expression::reads_named_secret(expression) && !reads_token(expression));
+        .any(|expression| is_secret_value(expression) && !reads_token(expression));
     if direct {
         return Some(
             "run step prints a secret to the log; the runner masks only its exact value".to_owned(),
@@ -505,7 +497,7 @@ fn printed_secrets(workflow: &Workflow) -> Result<Vec<Finding>, String> {
             let secrets = secret_variables(workflow, &job, &step);
             let message = commands.iter().enumerate().find_map(|(index, command)| {
                 let piped_out = commands.get(index + 1).is_some_and(|next| next.piped);
-                if command.substituted || piped_out {
+                if command.substituted || command.grouped_output || piped_out {
                     return None;
                 }
                 let program = shell::program(&command.words)?;
