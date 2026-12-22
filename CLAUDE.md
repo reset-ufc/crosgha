@@ -9,7 +9,7 @@ preserving comments and formatting. `crosgha` stands for aCtions Repair Of miSco
   only steps run on composite `runs.steps` (`Reads` in `src/rules/mod.rs`). With `--follow-actions` (opt-in, needs a
   token), actions called from other repositories are read at their commit through the GitHub API and checked too,
   followed through composite actions; findings name the chain of `uses:` lines and are never fixed.
-- **Rules:** 61 cover every tag of the curated taxonomy: 52 per file (workflow or action), 4 per repository, and 5
+- **Rules:** 62 cover every tag of the curated taxonomy: 52 per file (workflow or action), 5 per repository, and 5
   that query the GitHub API.
 - **Fixes:** only `persist-credentials`, `removed-feature` (setup-java distributions), `deprecated-command`
   (workflow commands to environment files), `embedded-script-lint` (quotes and braces environment file paths,

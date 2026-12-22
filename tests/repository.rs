@@ -767,3 +767,102 @@ fn workflow_run_chains_report_only_the_workflow_at_the_fourth_level() {
         assert_eq!(message, text);
     }
 }
+
+/// `unlocked-action` reports only a step of an onboarded workflow whose action the lockfile does not list for
+/// that workflow. The fixture's other steps, a sub-path action of a listed repository, a workflow the lockfile
+/// does not list, a reusable workflow call, a local action, and a container image are not reported.
+#[test]
+fn unlocked_action_reports_only_onboarded_steps_missing_from_the_lockfile() {
+    let output = bin()
+        .args(["--persona", "auditor", "--offline", "--fail-on", "none"])
+        .arg(fixture("repos/unlocked-action"))
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let unlocked = diagnostics(&stdout, "unlocked-action");
+    assert_eq!(unlocked.len(), 1, "{stdout}");
+    assert!(
+        unlocked[0]
+            .0
+            .contains("`actions/setup-node@v4` is not in `.github/workflows/actions.lock`"),
+        "{stdout}"
+    );
+    assert!(unlocked[0].1.contains("ci.yml:"), "{stdout}");
+}
+
+/// A lockfile that does not parse is one finding that names the file. No step is reported from it.
+#[test]
+fn an_unreadable_lockfile_is_one_finding() {
+    let temp = TempDir::new("unreadable-lockfile");
+    copy_tree(&fixture("repos/unlocked-action"), &temp);
+    fs::write(
+        temp.join(".github/workflows/actions.lock"),
+        "workflows: [\n",
+    )
+    .unwrap();
+    let output = bin()
+        .args(["--persona", "auditor", "--offline", "--fail-on", "none"])
+        .arg(&*temp)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let unlocked = diagnostics(&stdout, "unlocked-action");
+    assert_eq!(unlocked.len(), 1, "{stdout}");
+    assert!(
+        unlocked[0]
+            .0
+            .contains("`.github/workflows/actions.lock` cannot be read"),
+        "{stdout}"
+    );
+    assert!(unlocked[0].1.contains("actions.lock:"), "{stdout}");
+}
+
+/// `impostor-commit` checks each commit of the lockfile against the ref it was resolved from. The fake API
+/// reports `main...2222…` as diverged, and the tags of `actions/checkout` do not hold that commit.
+#[test]
+fn impostor_commit_checks_the_commits_of_the_lockfile() {
+    let temp = TempDir::new("impostor-lockfile");
+    fs::create_dir_all(temp.join(".github/workflows")).unwrap();
+    fs::write(
+        temp.join(".github/workflows/ci.yml"),
+        "name: CI\non: push\npermissions: {}\njobs:\n  test:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n    steps:\n      - run: make\n",
+    )
+    .unwrap();
+    fs::write(
+        temp.join(".github/workflows/actions.lock"),
+        "version: 'v0.0.3'\nworkflows:\n    '.github/workflows/ci.yml':\n        - 'actions/checkout@main'\ndependencies:\n    'actions/checkout@main':\n        ref: 'main'\n        commit: 'sha1-2222222222222222222222222222222222222222'\n        owner_id: 44036562\n        repo_id: 197814629\n",
+    )
+    .unwrap();
+    let (api, _) = github_api(Api::default());
+    let output = bin()
+        .args([
+            "--persona",
+            "auditor",
+            "--fail-on",
+            "none",
+            "--no-config",
+            "--gh-token",
+            TOKEN,
+            "--gh-hostname",
+            &api,
+        ])
+        .arg(&*temp)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let impostor = diagnostics(&stdout, "impostor-commit");
+    assert_eq!(impostor.len(), 1, "{stdout}");
+    assert!(
+        impostor[0]
+            .0
+            .contains("is not on main or a tag of actions/checkout"),
+        "{stdout}"
+    );
+    assert!(impostor[0].1.contains("actions.lock:"), "{stdout}");
+}

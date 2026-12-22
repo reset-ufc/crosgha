@@ -6,9 +6,11 @@ use std::path::Path;
 
 use yamlpath::Route;
 
+use super::repository::LOCKFILE;
 use super::{Finding, Located, Options, Place, Rule, common};
 use crate::github::{ApiError, GitHub};
 use crate::policy::{Persona, Severity};
+use crate::tree::Tree;
 use crate::workflow::Workflow;
 
 // GitHub Advisory Database, `actions` ecosystem:
@@ -394,29 +396,7 @@ pub fn impostor(
         };
         // ponytail: Checks the default branch and every tag; walk every branch when release
         // branches produce false positives.
-        let Ok(comparison) = github.get(&format!(
-            "/repos/{}/{}/compare/{branch}...{sha}",
-            pin.owner, pin.repo
-        )) else {
-            continue;
-        };
-        let on_branch = comparison
-            .as_ref()
-            .and_then(|comparison| comparison.get("status")?.as_str())
-            .is_some_and(|status| matches!(status, "behind" | "identical"));
-        if on_branch {
-            continue;
-        }
-        let mut tagged = false;
-        let walked = each_tag(github, pin.owner, pin.repo, |_, tagged_sha| {
-            tagged = tagged_sha.eq_ignore_ascii_case(sha);
-            if tagged {
-                ControlFlow::Break(())
-            } else {
-                ControlFlow::Continue(())
-            }
-        });
-        if walked.is_ok() && !tagged {
+        if reaches(github, pin.owner, pin.repo, branch, sha) == Some(false) {
             findings.push(common::finding(
                 workflow,
                 &IMPOSTOR,
@@ -430,6 +410,94 @@ pub fn impostor(
         }
     }
     Ok(findings)
+}
+
+/// Whether `sha` is on `base` or on a tag of `owner/repo`; `None` when the API cannot say.
+fn reaches(github: &GitHub, owner: &str, repo: &str, base: &str, sha: &str) -> Option<bool> {
+    let comparison = github
+        .get(&format!("/repos/{owner}/{repo}/compare/{base}...{sha}"))
+        .ok()?;
+    let on_branch = comparison
+        .as_ref()
+        .and_then(|comparison| comparison.get("status")?.as_str())
+        .is_some_and(|status| matches!(status, "behind" | "identical"));
+    if on_branch {
+        return Some(true);
+    }
+    let mut tagged = false;
+    each_tag(github, owner, repo, |_, tagged_sha| {
+        tagged = tagged_sha.eq_ignore_ascii_case(sha);
+        if tagged {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    })
+    .ok()?;
+    Some(tagged)
+}
+
+/// The commits `actions.lock` records, each checked against the ref it was resolved from and the tags of
+/// its repository, with the lookups of `impostor`. A lockfile that does not parse is reported by
+/// `unlocked-action`, so this check reports nothing for it.
+pub fn impostor_lockfile(tree: &dyn Tree, github: &GitHub) -> Result<Vec<Located>, String> {
+    let Some(source) = tree.read(LOCKFILE)? else {
+        return Ok(Vec::new());
+    };
+    let Ok(lock) = Workflow::parse_yaml(source) else {
+        return Ok(Vec::new());
+    };
+    let Some(dependencies) = lock
+        .value
+        .get("dependencies")
+        .and_then(|dependencies| dependencies.as_mapping())
+    else {
+        return Ok(Vec::new());
+    };
+    let mut found = Vec::new();
+    for (key, dependency) in dependencies {
+        let Some(key) = key.as_str() else {
+            continue;
+        };
+        let Some(commit) = dependency.get("commit").and_then(|commit| commit.as_str()) else {
+            continue;
+        };
+        let Some(git_ref) = dependency.get("ref").and_then(|git_ref| git_ref.as_str()) else {
+            continue;
+        };
+        // Only SHA-1 digests, as `impostor` checks only 40-character SHAs.
+        let Some(sha) = commit
+            .strip_prefix("sha1-")
+            .filter(|sha| sha.len() == 40 && sha.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        else {
+            continue;
+        };
+        let Some((owner, repo)) = key
+            .split_once('@')
+            .and_then(|(name, _)| name.split_once('/'))
+        else {
+            continue;
+        };
+        if reaches(github, owner, repo, git_ref, sha) != Some(false) {
+            continue;
+        }
+        let route = Route::default()
+            .with_key("dependencies")
+            .with_key(key.to_owned())
+            .with_key("commit");
+        found.push(Located {
+            path: tree.path(LOCKFILE),
+            place: Place::File(lock.document.source().to_owned()),
+            finding: common::finding(
+                &lock,
+                &IMPOSTOR,
+                route,
+                key,
+                format!("{sha} is not on {git_ref} or a tag of {owner}/{repo}"),
+            )?,
+        });
+    }
+    Ok(found)
 }
 
 pub fn archived(

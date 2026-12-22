@@ -1,0 +1,16 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions: {}
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4.2.2
+      # The entry for actions/cache lists the sub-path action too: not reported.
+      - uses: actions/cache/save@v4.2.0
+        with:
+          path: dist
+          key: dist

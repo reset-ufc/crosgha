@@ -461,6 +461,7 @@ const OFFLINE: &[(&Rule, Detect, Reads)] =
 const REPOSITORY: &[(&Rule, RepositoryDetect)] = &[
     (&repository::COOLDOWN, repository::cooldown),
     (&repository::TOOLING, repository::tooling),
+    (&repository::UNLOCKED, repository::unlocked),
 ];
 
 /// Checks that state github.com facts (retired hosted-runner images, service shutdowns, the
@@ -593,6 +594,11 @@ pub fn detect_repository(
             runs,
             settings.ignores,
         )?);
+    }
+    if let Some(github) = &settings.github
+        && enabled(&online::IMPOSTOR, settings)
+    {
+        found.extend(online::impostor_lockfile(tree, github)?);
     }
     Ok(finish_located(found, settings))
 }
