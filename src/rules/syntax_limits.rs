@@ -16,7 +16,6 @@ const MAX_MATRIX_JOBS: u64 = 256;
 const MAX_CACHE_KEY: usize = 512;
 /// A matrix up to this many combinations is enumerated; a larger one is decided from its bounds.
 const MAX_ENUMERATED: u64 = 65_536;
-const NETWORK: &str = "`options` cannot set `--network`";
 
 /// Filter keys that a `!` pattern negates earlier positive patterns of.
 const POSITIVE_FILTERS: [&str; 3] = ["branches", "tags", "paths"];
@@ -34,6 +33,10 @@ const EXCLUSIVE_FILTERS: [(&str, &str); 3] = [
     ("tags", "tags-ignore"),
     ("paths", "paths-ignore"),
 ];
+
+/// Docker options that `container.options` refuses, and that `services.<id>.options` refuses.
+const CONTAINER_REFUSED: [&str; 2] = ["--network", "--entrypoint"];
+const SERVICE_REFUSED: [&str; 1] = ["--network"];
 
 /// Actions whose `key` input GitHub caches under.
 const CACHE_ACTIONS: [&str; 3] = [
@@ -56,7 +59,7 @@ pub fn problems(workflow: &Workflow) -> Vec<Problem> {
     found.extend(env_siblings(workflow));
     for job in common::jobs(workflow) {
         found.extend(matrix_problem(&job));
-        found.extend(network_problems(&job));
+        found.extend(option_problems(&job));
         for step in common::steps(&job) {
             found.extend(timeout_problem(&step));
             found.extend(cache_key_problem(&step));
@@ -377,19 +380,21 @@ fn excluded_by(axes: &[(&str, &[Value])], entry: &Mapping) -> u64 {
         })
 }
 
-/// `jobs.<id>.services.<id>.options` and `jobs.<id>.container.options` refuse `--network`:
+/// `jobs.<id>.container.options` refuses `--network` and `--entrypoint`, per the section that the
+/// container page includes: https://github.com/github/docs/blob/3307f9dad9f9392d39c84fdb612f0c4046bbcc41/data/reusables/actions/jobs/section-running-jobs-in-a-container-options.md?plain=1#L4
+/// `jobs.<id>.services.<id>.options` refuses only `--network`:
 /// https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax
-fn network_problems(job: &common::Job<'_>) -> Vec<Problem> {
+fn option_problems(job: &common::Job<'_>) -> Vec<Problem> {
     let mut found = Vec::new();
     let container = job
         .get("container")
         .and_then(|container| container.get("options"))
         .and_then(Value::as_str);
-    if container.is_some_and(refuses_network) {
+    if let Some(flag) = container.and_then(|options| refused_flag(options, &CONTAINER_REFUSED)) {
         found.push((
             job.route.with_key("container").with_key("options"),
             job.location(),
-            NETWORK.to_owned(),
+            refused_message(flag),
         ));
     }
     for (name, service) in job
@@ -404,25 +409,34 @@ fn network_problems(job: &common::Job<'_>) -> Vec<Problem> {
         ) else {
             continue;
         };
-        if refuses_network(options) {
+        if let Some(flag) = refused_flag(options, &SERVICE_REFUSED) {
             found.push((
                 job.route
                     .with_key("services")
                     .with_key(name.to_owned())
                     .with_key("options"),
                 job.location(),
-                NETWORK.to_owned(),
+                refused_message(flag),
             ));
         }
     }
     found
 }
 
-fn refuses_network(options: &str) -> bool {
-    !options.contains("${{")
-        && options
-            .split_whitespace()
-            .any(|option| option == "--network" || option.starts_with("--network="))
+/// The first of `flags` that `options` sets, as `--flag` or `--flag=value`. A value that holds
+/// `${{` is not read.
+fn refused_flag<'a>(options: &str, flags: &[&'a str]) -> Option<&'a str> {
+    if options.contains("${{") {
+        return None;
+    }
+    options.split_whitespace().find_map(|option| {
+        let name = option.split('=').next()?;
+        flags.iter().find(|flag| **flag == name).copied()
+    })
+}
+
+fn refused_message(flag: &str) -> String {
+    format!("`options` cannot set `{flag}`")
 }
 
 /// `timeout-minutes` of a step is a positive integer, at most 360. The job section of the syntax

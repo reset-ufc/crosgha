@@ -53,6 +53,17 @@ jobs:
       options: --network=host # expect: schema-validity
     steps:
       - run: echo services
+  entrypoint:
+    runs-on: ubuntu-24.04
+    container:
+      image: alpine:3.20
+      options: --cpus 1 --entrypoint /bin/sh # expect: schema-validity
+    services:
+      cache:
+        image: redis:7
+        options: --entrypoint docker-entrypoint.sh
+    steps:
+      - run: echo entrypoint
   cache:
     runs-on: ubuntu-24.04
     steps:
